@@ -1758,17 +1758,21 @@
       try {
         const res = await fetch('/api/interview/screening_questions');
         const data = await res.json();
-        const items = data.questions || data || [];
-        container.innerHTML = items.map((item, idx) => `
+        const items = (data.sections && data.sections[0] && data.sections[0].questions) || data.questions || [];
+        container.innerHTML = items.map((item, idx) => {
+          const ans = item.your_answer || item.answer || '';
+          const prompt = item.prompt || item.question || '';
+          return `
           <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-2">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-bold text-slate-900">${idx+1}. ${esc(item.label || item.topic || item.question)}</span>
-              <button data-ans="${esc(item.answer)}" onclick="copyToClipboard(this.dataset.ans)" class="text-[11px] text-blue-600 hover:underline font-semibold shrink-0">📋 Copy</button>
+              <span class="text-xs font-bold text-slate-900">${idx+1}. ${esc(item.label || item.topic || prompt)}</span>
+              <button data-ans="${esc(ans)}" onclick="copyToClipboard(this.dataset.ans)" class="text-[11px] text-blue-600 hover:underline font-semibold shrink-0">📋 Copy</button>
             </div>
-            <p class="text-[11px] text-slate-500 italic">${esc(item.question || '')}</p>
-            <div class="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-3 leading-relaxed whitespace-pre-wrap">${esc(item.answer)}</div>
+            <p class="text-[11px] text-slate-500 italic">${esc(prompt)}</p>
+            <div class="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-3 leading-relaxed whitespace-pre-wrap">${esc(ans)}</div>
+            ${item.tip ? `<p class="text-[11px] text-indigo-700 font-medium">💡 ${esc(item.tip)}</p>` : ''}
           </div>
-        `).join('');
+        `}).join('');
       } catch (e) {
         container.innerHTML = '<div class="col-span-full text-xs text-red-600 p-4">Failed to load screening questions.</div>';
       }
@@ -1792,11 +1796,12 @@
         yellow: '<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-bold text-[10px]">🟡 Partial</span>',
         red: '<span class="bg-red-100 text-red-800 px-2 py-0.5 rounded-full font-bold text-[10px]">🔴 Gap</span>',
       };
-      document.getElementById('gap-table-body').innerHTML = (res.rows || []).map(r => `
+      const rows = res.gap_rows || res.rows || [];
+      document.getElementById('gap-table-body').innerHTML = rows.map(r => `
         <tr>
-          <td class="py-2 px-3 font-medium text-slate-800">${esc(r.requirement)}</td>
-          <td class="py-2 px-3 text-slate-600">${esc(r.evidence)}</td>
-          <td class="py-2 px-3">${badgeMap[r.status] || esc(r.status)}</td>
+          <td class="py-2 px-3 font-medium text-slate-800">${esc(r.skill || r.requirement)}</td>
+          <td class="py-2 px-3 text-slate-600">${esc(r.note || r.evidence)}</td>
+          <td class="py-2 px-3">${badgeMap[r.colour || r.status] || esc(r.strength || r.status)}</td>
         </tr>
       `).join('');
       document.getElementById('gap-results').classList.remove('hidden');
@@ -1849,9 +1854,11 @@
       const company = document.getElementById('tripleA-company').value.trim() || 'the company';
       const role = document.getElementById('tripleA-role').value.trim() || 'Senior Product Manager';
       const res = await fetch(`/api/interview/triple_a?company=${encodeURIComponent(company)}&role=${encodeURIComponent(role)}`).then(r => r.json());
-      document.getElementById('tripleA-ack').innerText = res.acknowledgement || '';
-      document.getElementById('tripleA-action').innerText = res.action || '';
-      document.getElementById('tripleA-accountability').innerText = res.accountability || '';
+      const byId = {};
+      (res.sections || []).forEach(s => { byId[s.id] = s.draft || ''; });
+      document.getElementById('tripleA-ack').innerText = byId.acknowledgement || res.acknowledgement || '';
+      document.getElementById('tripleA-action').innerText = byId.action || res.action || '';
+      document.getElementById('tripleA-accountability').innerText = byId.accountability || res.accountability || '';
       document.getElementById('tripleA-cards').classList.remove('hidden');
     }
 
