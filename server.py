@@ -112,6 +112,20 @@ class JobAgentHTTPHandler(SimpleHTTPRequestHandler):
             company = query.get("company", [""])[0]
             role = query.get("role", [""])[0]
             self.send_json(engine.get_interview_prep_deep_dive(company, role))
+        elif path == "/api/interview/screening_questions":
+            self.send_json(self.get_screening_questions())
+        elif path == "/api/interview/triple_a":
+            query = parse_qs(parsed.query)
+            company = query.get("company", [""])[0]
+            role    = query.get("role", [""])[0]
+            self.send_json(self.get_triple_a(company, role))
+        elif path == "/api/interview/follow_up_draft":
+            query = parse_qs(parsed.query)
+            company      = query.get("company", [""])[0]
+            role         = query.get("role", [""])[0]
+            interviewer  = query.get("interviewer", ["Hiring Team"])[0]
+            contact      = query.get("contact", [""])[0]
+            self.send_json(self.get_follow_up_draft(company, role, interviewer, contact))
         elif path == "/api/applications/file":
             query = parse_qs(parsed.query)
             slug = query.get("slug", [""])[0].strip("/")
@@ -296,6 +310,29 @@ class JobAgentHTTPHandler(SimpleHTTPRequestHandler):
                     scored.append({**j, "fit": fit})
             self.send_json({"total_found": len(jobs), "high_fit_jobs": scored})
 
+        elif path == "/api/interview/gap_analysis":
+            company  = data.get("company", "Target Company")
+            role     = data.get("role", "Senior Product Manager")
+            jd_text  = data.get("jd_text", "")
+            self.send_json(engine.generate_gap_analysis(company, role, jd_text))
+
+        elif path == "/api/interview/company_research":
+            company  = data.get("company", "")
+            question = data.get("question", "")
+            self.send_json(engine.answer_company_research(company, question))
+
+        elif path == "/api/interview/star_draft":
+            question = data.get("question", "")
+            context  = data.get("context", "")
+            self.send_json(engine.draft_star_answer(question, context))
+
+        elif path == "/api/scrape/fresh24h":
+            queries  = data.get("queries") or None
+            location = data.get("location", "Bangalore")
+            enabled  = data.get("portals") or None
+            res = portals.search_fresh_24h(queries=queries, location=location, enabled_portals=enabled)
+            self.send_json(res)
+
         else:
             self.send_error(404, "Endpoint not found")
 
@@ -416,6 +453,221 @@ class JobAgentHTTPHandler(SimpleHTTPRequestHandler):
                 "status": "iCal Ready",
                 "description": "Monitors interview calendar events.",
             },
+        }
+
+
+    def get_screening_questions(self):
+        return {
+            "sections": [
+                {
+                    "id": "pre_screen",
+                    "title": "Before Every Screening Call",
+                    "icon": "📋",
+                    "questions": [
+                        {
+                            "id": "salary",
+                            "label": "Salary",
+                            "prompt": "What is your expected compensation?",
+                            "your_answer": (
+                                "My target total compensation is INR 50–80L (or equivalent USD 60–95K) "
+                                "for Senior PM / I6+ roles in Bengaluru, negotiable based on the full "
+                                "package. For international roles, I expect market-rate + relocation "
+                                "support. Happy to discuss once I understand the full scope."
+                            ),
+                            "tip": "Give a range, not a single number. Anchor on market data first.",
+                        },
+                        {
+                            "id": "notice",
+                            "label": "Notice Period",
+                            "prompt": "What is your notice period?",
+                            "your_answer": (
+                                "I am currently on a career break (since October 2026) so I am "
+                                "immediately available. I can start within 2–4 weeks to allow time for "
+                                "documentation and onboarding setup."
+                            ),
+                            "tip": "Be clear and confident. If on notice, state buyout option if applicable.",
+                        },
+                        {
+                            "id": "rtw",
+                            "label": "Right to Work (RTW)",
+                            "prompt": "Are you eligible to work in [country] without sponsorship?",
+                            "your_answer": (
+                                "I am an Indian citizen based in Bengaluru. For India-based roles, no "
+                                "sponsorship is needed. For roles in UAE, UK, Singapore, or the US, I "
+                                "would require employer visa sponsorship — I am open to discussing "
+                                "timelines and support requirements."
+                            ),
+                            "tip": "Never say 'I think so' — be precise about which countries need sponsorship.",
+                        },
+                        {
+                            "id": "relocate",
+                            "label": "Relocate",
+                            "prompt": "Are you open to relocation?",
+                            "your_answer": (
+                                "Yes — I am open to relocating internationally (UAE, Singapore, UK, "
+                                "or Europe) with appropriate visa support, within a 4–8 week lead time. "
+                                "Within India, I can relocate immediately."
+                            ),
+                            "tip": "Be specific about geographies and lead time. Vague answers raise red flags.",
+                        },
+                        {
+                            "id": "why_you",
+                            "label": "Why You?",
+                            "prompt": "Why should we consider you for this role?",
+                            "your_answer": (
+                                "I bring a rare combination: 10 years of PM experience in regulated "
+                                "payment rails (ISO 8583, BASE I/II, settlement, domestic schemes) AND "
+                                "hands-on agentic AI delivery — I built a Claude-based validation system "
+                                "that prevented $7.5M in exposure in one week of live data. Most PMs "
+                                "have one or the other; very few can design evaluation frameworks, "
+                                "protect deterministic controls, AND own a 400+ acquiring-bank platform "
+                                "roadmap with VP sign-off and commercial metrics."
+                            ),
+                            "tip": "Own your intersection. 'Why you?' is a positioning question, not a feature list.",
+                        },
+                        {
+                            "id": "why_company",
+                            "label": "Why This Company?",
+                            "prompt": "Why [Company] specifically?",
+                            "your_answer": (
+                                "[CUSTOMISE: Reference a specific product decision, recent launch, "
+                                "or strategic move that aligns with your acquiring / AI background. "
+                                "E.g. for Razorpay: 'Your move into international acquiring and cross-border "
+                                "settlement is exactly the infrastructure problem I spent 5 years solving "
+                                "at Visa — I want to bring that inside your platform.']"
+                            ),
+                            "tip": "Generic answers fail. Mention one specific thing — product, strategy, or recent news.",
+                        },
+                        {
+                            "id": "why_job",
+                            "label": "Why This Job?",
+                            "prompt": "Why are you interested in this particular role?",
+                            "your_answer": (
+                                "This role sits at the intersection of two things I do well: "
+                                "regulated platform product ownership and applied AI in production. "
+                                "The scope — [CUSTOMISE per JD] — matches the complexity I thrive in: "
+                                "multi-stakeholder, technically deep, commercially measured."
+                            ),
+                            "tip": "Connect the role's specific scope to your specific experience — not just the domain.",
+                        },
+                        {
+                            "id": "questions_for_recruiter",
+                            "label": "Questions for the Recruiter",
+                            "prompt": "What questions do you have for us?",
+                            "your_answer": (
+                                "1. What does success look like in the first 90 days for this role?\n"
+                                "2. How is the product team structured — does the PM own strategy and "
+                                "execution, or is there a separate TPM layer?\n"
+                                "3. What is the biggest unsolved problem on the roadmap right now?\n"
+                                "4. What is the interview process from here — number of rounds, format, "
+                                "and who I would meet?\n"
+                                "5. Is there a take-home case or technical assessment stage?"
+                            ),
+                            "tip": "Always have 3–5 real questions ready. Asking zero signals low interest.",
+                        },
+                    ],
+                }
+            ]
+        }
+
+    def get_triple_a(self, company: str, role: str) -> dict:
+        company_clean = company or "the company"
+        role_clean    = role or "this role"
+        return {
+            "framework": "Triple-A: Acknowledgement → Action → Accountability",
+            "company": company_clean,
+            "role": role_clean,
+            "sections": [
+                {
+                    "id": "acknowledgement",
+                    "label": "A1 — Acknowledgement",
+                    "icon": "🤝",
+                    "guidance": "Open by acknowledging market conditions and thanking them for the opportunity. This disarms defensiveness and shows emotional intelligence.",
+                    "draft": (
+                        f"Thank you for the opportunity to be considered for the {role_clean} role at "
+                        f"{company_clean}. I know the hiring bar for senior product roles — especially in "
+                        "fintech and applied AI — is high, and I appreciate you taking the time."
+                    ),
+                },
+                {
+                    "id": "action",
+                    "label": "A2 — Action",
+                    "icon": "🎯",
+                    "guidance": "State 3 clear, grounded delivery points you will own in the first 90–180 days. Each should map to a verified achievement from your CV.",
+                    "draft": (
+                        f"Here is what I will deliver at {company_clean}:\n\n"
+                        "1. **Deep discovery first (Days 1–30):** I will map the full payment flow — "
+                        "authorisation, clearing, settlement, exceptions — interview 10+ internal and "
+                        "external stakeholders, and produce a written problem statement with prioritised "
+                        "gaps. No roadmap before the diagnosis.\n\n"
+                        "2. **Quick win that builds trust (Days 30–60):** I will identify one high-pain, "
+                        "low-risk operational automation or compliance gap — the kind I have fixed before "
+                        "(e.g. self-service settlement reducing 8 FTEs, +25% onboarding speed) — and "
+                        "ship it with measurable before/after metrics.\n\n"
+                        "3. **Roadmap with executive alignment (Days 60–90):** I will present a "
+                        "RICE-prioritised 12-month roadmap with VP-level sign-off, linking each initiative "
+                        "to revenue, risk reduction, or operational savings — grounded in numbers, not "
+                        "themes."
+                    ),
+                },
+                {
+                    "id": "accountability",
+                    "label": "A3 — Accountability",
+                    "icon": "📊",
+                    "guidance": "Offer a 6-month performance review. This signals confidence and shifts the conversation from risk to investment.",
+                    "draft": (
+                        "I am confident enough in this plan to offer a formal 6-month check-in against "
+                        "agreed metrics. If the roadmap I commit to is not on track by month six, I would "
+                        "want to know that — and I would put that conversation on the calendar myself. "
+                        "I am not looking for a job; I am looking for a problem worth solving."
+                    ),
+                },
+            ],
+        }
+
+    def get_follow_up_draft(
+        self,
+        company: str,
+        role: str,
+        interviewer: str = "Hiring Team",
+        contact: str = "",
+    ) -> dict:
+        company_clean = company or "the company"
+        role_clean    = role or "the role"
+        int_name      = interviewer or "Hiring Team"
+        li_name       = contact or int_name.split()[0] if interviewer and " " in interviewer else int_name
+
+        email_draft = f"""Subject: Thank You — {role_clean} Interview | Avijit Mukherjee
+
+Hi {int_name},
+
+Thank you for the time today. I genuinely enjoyed the conversation — particularly [INSERT: one specific topic or question from the interview that energised you].
+
+A quick follow-up point I wanted to leave with you: [INSERT: one crisp proof point or clarification you wish you had said more clearly].
+
+I remain very interested in {role_clean} at {company_clean} and believe my background in [payments rails / agentic AI / platform scale] maps directly to what your team is building.
+
+Happy to send any additional material or take a follow-up call at your convenience.
+
+Best regards,
+Avijit Mukherjee
++91 9038415509 | vjtmkhrj33@gmail.com | linkedin.com/in/avijitmukherjeepm"""
+
+        linkedin_draft = f"""Hi {li_name}, thanks for the conversation today about the {role_clean} role at {company_clean}. I appreciated your insight on [INSERT: specific topic]. Looking forward to next steps — feel free to connect if it would be useful. Best, Avijit"""
+
+        return {
+            "company": company_clean,
+            "role": role_clean,
+            "interviewer": int_name,
+            "email_draft": email_draft,
+            "linkedin_draft": linkedin_draft,
+            "tips": [
+                "Send the email within 2 hours of the interview — same day is best.",
+                "Personalise the [INSERT] placeholders before sending — generic thank-yous are obvious.",
+                "Keep the LinkedIn message under 150 characters so it fits the preview without truncation.",
+                "If you forgot to mention something important, the email is your chance — keep it to one point.",
+                "BCC yourself so you have a sent-email record for follow-up scheduling.",
+            ],
         }
 
 

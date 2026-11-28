@@ -19,10 +19,10 @@ SECTION STRUCTURE (ATS-SAFE — do not change headings or order)
 -------------------------------
 1. Name + Headline (tailored to JD keywords, still truthful)
 2. Contact block (unchanged)
-3. PROFESSIONAL SUMMARY (4-5 lines, rewritten around top 3-5 JD requirements)
-4. CAREER HIGHLIGHTS (keep bullets most relevant to JD; drop weakest if space tight)
-5. CORE SKILLS (re-ordered so most JD-relevant categories lead; never add false skills)
-6. PROFESSIONAL EXPERIENCE (reverse-chronological, bullets reordered by JD relevance)
+3. PROFESSIONAL SUMMARY (sharp 4-5 lines, rewritten around top 3-5 JD requirements)
+4. CAREER HIGHLIGHTS (keep top 4-5 bullets most relevant to JD; drop weaker ones)
+5. CORE SKILLS (organised into Functional Skills, Interpersonal Skills, and Tools & Technologies; never add false skills)
+6. PROFESSIONAL EXPERIENCE (reverse-chronological, impact-driven bullets reordered by JD relevance; trim older/less-relevant bullets)
 7. EDUCATION & CERTIFICATIONS
 8. AWARDS & LANGUAGES
 

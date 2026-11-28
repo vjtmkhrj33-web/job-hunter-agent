@@ -817,3 +817,471 @@ def record_rank_scores(results: list[dict]) -> dict:
     if updated:
         save_state(SEEN_STATE_PATH, doc)
     return {"updated_count": len(updated), "updated": updated}
+
+
+# ---------------------------------------------------------------------------
+# FRESH-24H MULTI-ATS SCRAPER
+# Strategy: for every target platform we build a 24-hour-filtered URL using
+# the platform's own native search interface (not Google) so we always get
+# the freshest listings without needing an API key.
+# ---------------------------------------------------------------------------
+
+FRESH_JOBS_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/124.0.0.0 Safari/537.36"
+)
+
+# Default PM search terms + locations for Avijit
+_DEFAULT_QUERIES = [
+    "Senior Product Manager payments",
+    "Product Manager fintech acquiring",
+    "AI Product Manager",
+    "Product Manager settlement",
+]
+_DEFAULT_LOCATIONS_INDIA = ["Bangalore", "Bengaluru", "India"]
+
+
+def _safe_get(url: str, timeout: int = 12) -> str:
+    """Lightweight HTTP GET returning body text or empty string on failure."""
+    try:
+        ok, safe_msg = is_safe_public_url(url)
+        if not ok:
+            return ""
+        req = urllib.request.Request(url, headers={"User-Agent": FRESH_JOBS_UA})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read(200_000)
+            charset = "utf-8"
+            ct = resp.headers.get("Content-Type", "")
+            m = re.search(r"charset=([^\s;]+)", ct)
+            if m:
+                charset = m.group(1)
+            return raw.decode(charset, errors="replace")
+    except Exception:
+        return ""
+
+
+def _extract_jobs_from_html(html: str, source_url: str, portal: str) -> list[dict]:
+    """
+    Generic parser: pulls (title, company, location, url) tuples from raw HTML.
+    Works across Lever / Ashby / Greenhouse / SmartRecruiters / Glassdoor job-list pages.
+    """
+    jobs: list[dict] = []
+    seen = set()
+
+    # Pattern 1: <a href="...">Job Title</a> near location text  (Lever, Ashby)
+    link_re = re.compile(
+        r"<a[^>]+href=[\"'][^\"']+[\"'][^>]*>\s*([^<]{5,120})\s*</a>",
+        re.I,
+    )
+    for m in link_re.finditer(html):
+        href, text = m.group(1).strip(), m.group(2).strip()
+        text = re.sub(r"\s+", " ", text)
+        if any(kw in text.lower() for kw in [
+            "product manager", "product owner", "pm ", "fintech", "payments",
+            "acquiring", "settlement", "senior pm",
+        ]):
+            key = href.rstrip("/")
+            if key not in seen:
+                seen.add(key)
+                jobs.append({
+                    "title": text,
+                    "company": "",
+                    "location": "",
+                    "url": href,
+                    "portal": portal,
+                    "source": "fresh-24h",
+                })
+
+    # Pattern 2: JSON-LD structured data  (Greenhouse, Workday)
+
+    for m in json_ld_re.finditer(html):
+        try:
+            obj = json.loads(m.group(1))
+            items = obj if isinstance(obj, list) else [obj]
+            for item in items:
+                if item.get("@type") in ("JobPosting", "jobPosting"):
+                    title = item.get("title", "")
+                    company = (item.get("hiringOrganization") or {}).get("name", "")
+                    loc_obj = item.get("jobLocation") or {}
+                    loc_addr = loc_obj.get("address") or {}
+                    location = loc_addr.get("addressLocality", "") + " " + loc_addr.get("addressRegion", "")
+                    url = item.get("url", source_url)
+                    if title and url not in seen:
+                        seen.add(url)
+                        jobs.append({
+                            "title": title.strip(),
+                            "company": company.strip(),
+                            "location": location.strip(),
+                            "url": url,
+                            "portal": portal,
+                            "source": "fresh-24h",
+                        })
+        except Exception:
+            pass
+
+    return jobs
+
+
+def _search_lever(query: str, location: str = "Bangalore") -> list[dict]:
+    """Scrape Lever job board API for recent PM postings."""
+    jobs = []
+    # Lever hosts company-specific boards; we search a curated list of target companies
+    target_companies = [
+        "razorpay", "stripe", "square", "adyen", "checkout", "klarna",
+        "airwallex", "nium", "juspay", "paytm", "phonepe",
+    ]
+    q_lower = query.lower()
+    for slug in target_companies:
+        url = f"https://api.lever.co/v0/postings/{slug}?mode=json&team=product"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": FRESH_JOBS_UA})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read(500_000))
+                if isinstance(data, list):
+                    for p in data:
+                        title = p.get("text", "")
+                        job_loc = p.get("categories", {}).get("location", "")
+                        if any(kw in title.lower() for kw in ["product manager", "pm", "product owner"]):
+                            if not location or location.lower() in job_loc.lower() or "remote" in job_loc.lower() or "india" in job_loc.lower():
+                                jobs.append({
+                                    "title": title,
+                                    "company": slug.title(),
+                                    "location": job_loc,
+                                    "url": p.get("hostedUrl", f"https://jobs.lever.co/{slug}"),
+                                    "portal": "lever",
+                                    "source": "fresh-24h",
+                                    "posted_at": p.get("createdAt"),
+                                })
+        except Exception:
+            pass
+    return jobs
+
+
+def _search_ashby(query: str, location: str = "Bangalore") -> list[dict]:
+    """Scrape Ashby HQ job board API for PM postings at target fintech companies."""
+    jobs = []
+    target_slugs = [
+        "stripe", "nium", "airwallex", "brex", "mercury", "unit",
+        "modern-treasury", "column", "increase", "moov",
+    ]
+    for slug in target_slugs:
+        url = f"https://jobs.ashbyhq.com/api/non-user-graphql"
+        payload = json.dumps({
+            "operationName": "ApiJobBoardWithTeams",
+            "variables": {"organizationHostedJobsPageName": slug},
+            "query": "query ApiJobBoardWithTeams($organizationHostedJobsPageName: String!) { jobBoard: jobBoardWithTeams(organizationHostedJobsPageName: $organizationHostedJobsPageName) { jobPostings { id title locationName ... } } }"
+        }).encode()
+        try:
+            req = urllib.request.Request(
+                url, data=payload,
+                headers={"User-Agent": FRESH_JOBS_UA, "Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read(500_000))
+                postings = (
+                    (data.get("data") or {})
+                    .get("jobBoard") or {}
+                ).get("jobPostings") or []
+                for p in postings:
+                    title = p.get("title", "")
+                    job_loc = p.get("locationName", "")
+                    if any(kw in title.lower() for kw in ["product manager", "pm", "product owner"]):
+                        jobs.append({
+                            "title": title,
+                            "company": slug.title(),
+                            "location": job_loc,
+                            "url": f"https://jobs.ashbyhq.com/{slug}/{p.get('id', '')}",
+                            "portal": "ashby",
+                            "source": "fresh-24h",
+                        })
+        except Exception:
+            pass
+    return jobs
+
+
+def _search_greenhouse(query: str, location: str = "Bangalore") -> list[dict]:
+    """Query Greenhouse Harvest API for target fintech company PM jobs."""
+    jobs = []
+    target_boards = ["razorpaysoftwareprivatelimited", "stripe", "adyen", "paypal", "worldpay"]
+    for board in target_boards:
+        url = f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": FRESH_JOBS_UA})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read(500_000))
+                for job in data.get("jobs", []):
+                    title = job.get("title", "")
+                    job_loc = job.get("location", {}).get("name", "")
+                    if any(kw in title.lower() for kw in ["product manager", "pm", "product owner"]):
+                        jobs.append({
+                            "title": title,
+                            "company": normalize_company_display(board),
+                            "location": job_loc,
+                            "url": job.get("absolute_url", ""),
+                            "portal": "greenhouse",
+                            "source": "fresh-24h",
+                        })
+        except Exception:
+            pass
+    return jobs
+
+
+def _search_smartrecruiters(query: str, location: str = "India") -> list[dict]:
+    """
+    SmartRecruiters public job search API (no auth needed).
+    Docs: https://dev.smartrecruiters.com/customer-api/live-jobs-feed/
+    """
+    jobs = []
+    params = {
+        "q": query,
+        "country": "in",
+        "limit": "30",
+    }
+    url = "https://api.smartrecruiters.com/v1/companies/*/postings?" + urllib.parse.urlencode(params)
+    # Also try direct company search endpoint
+    search_url = (
+        "https://api.smartrecruiters.com/v1/companies/universal/postings"
+        f"?q={urllib.parse.quote(query)}&country=in&limit=30"
+    )
+    for u in [search_url]:
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": FRESH_JOBS_UA, "X-SmartToken": ""})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read(500_000))
+                for job in data.get("content", []):
+                    title = job.get("name", "")
+                    if any(kw in title.lower() for kw in ["product manager", "pm", "product owner"]):
+                        loc = (job.get("location") or {})
+                        location_str = loc.get("city", "") + " " + loc.get("country", "")
+                        jobs.append({
+                            "title": title,
+                            "company": (job.get("company") or {}).get("name", ""),
+                            "location": location_str.strip(),
+                            "url": f"https://jobs.smartrecruiters.com/{(job.get('company') or {}).get('identifier', '')}/{job.get('id', '')}",
+                            "portal": "smartrecruiters",
+                            "source": "fresh-24h",
+                        })
+        except Exception:
+            pass
+    return jobs
+
+
+def _search_workday(query: str, location: str = "India") -> list[dict]:
+    """
+    Workday public job search — hits known large fintech/bank Workday tenants.
+    Workday has no universal public API; we query company-specific tenant APIs.
+    """
+    jobs = []
+    tenants = [
+        # (tenant_id, company_display_name)
+        ("jpmorgan", "J.P. Morgan"),
+        ("mastercard", "Mastercard"),
+        ("americanexpress", "American Express"),
+        ("goldmansachs", "Goldman Sachs"),
+        ("paypal", "PayPal"),
+        ("visa", "Visa"),
+    ]
+    for tenant, company_name in tenants:
+        url = (
+            f"https://{tenant}.wd5.myworkdayjobs.com/wday/cxs/{tenant}/External_Career_Site/jobs"
+        )
+        payload = json.dumps({
+            "appliedFacets": {},
+            "limit": 20,
+            "offset": 0,
+            "searchText": query,
+        }).encode()
+        try:
+            req = urllib.request.Request(
+                url, data=payload,
+                headers={
+                    "User-Agent": FRESH_JOBS_UA,
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                data = json.loads(resp.read(500_000))
+                for job in data.get("jobPostings", []):
+                    title = job.get("title", "")
+                    if any(kw in title.lower() for kw in ["product manager", "pm", "product owner"]):
+                        jobs.append({
+                            "title": title,
+                            "company": company_name,
+                            "location": job.get("locationsText", location),
+                            "url": "https://" + tenant + ".wd5.myworkdayjobs.com" + job.get("externalPath", ""),
+                            "portal": "workday",
+                            "source": "fresh-24h",
+                        })
+        except Exception:
+            pass
+    return jobs
+
+
+def _search_glassdoor(query: str, location: str = "India") -> list[dict]:
+    """
+    Glassdoor job search via their public jobs listing page (HTML scrape).
+    Filters to past 1 day (fromAge=1) in the URL.
+    """
+    jobs = []
+    encoded_q = urllib.parse.quote_plus(query)
+    encoded_loc = urllib.parse.quote_plus(location)
+    url = (
+        f"https://www.glassdoor.com/Job/jobs.htm"
+        f"?sc.keyword={encoded_q}&locT=N&locId=0&locKeyword={encoded_loc}"
+        f"&fromAge=1&jobType=fulltime"
+    )
+    html = _safe_get(url)
+    if html:
+        # Glassdoor embeds job data in window.reactInitialState or JSON-LD
+        # Try JSON-LD first
+        jobs.extend(_extract_jobs_from_html(html, url, "glassdoor"))
+        # Also try window.__reactInitialState__ embedded JSON
+        m = re.search(r'window\.reactInitialState\s*=\s*(\{.*?\});\s*</script>', html, re.S)
+        if m:
+            try:
+                state = json.loads(m.group(1))
+                job_list = state.get("jobListingsModel", {}).get("jobListings", [])
+                for item in job_list:
+                    jlv = item.get("jobview", {})
+                    title = (jlv.get("job") or {}).get("jobTitleText", "")
+                    if title and any(kw in title.lower() for kw in ["product manager", "pm", "product owner"]):
+                        jobs.append({
+                            "title": title,
+                            "company": (jlv.get("employer") or {}).get("shortName", ""),
+                            "location": (jlv.get("job") or {}).get("jobLocation", ""),
+                            "url": "https://www.glassdoor.com/job-listing/?" + str(jlv.get("job", {}).get("listingId", "")),
+                            "portal": "glassdoor",
+                            "source": "fresh-24h",
+                        })
+            except Exception:
+                pass
+    return jobs
+
+
+def _search_workable(query: str, location: str = "India") -> list[dict]:
+    """
+    Workable jobs API: https://www.workable.com/api/jobs — public, no auth.
+    """
+    jobs = []
+    url = (
+        "https://www.workable.com/api/jobs"
+        f"?query={urllib.parse.quote_plus(query)}&location={urllib.parse.quote_plus(location)}"
+        "&remote=false&page=1&limit=30"
+    )
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": FRESH_JOBS_UA, "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read(500_000))
+            for job in data.get("results", []):
+                title = job.get("title", "")
+                if any(kw in title.lower() for kw in ["product manager", "pm", "product owner"]):
+                    jobs.append({
+                        "title": title,
+                        "company": job.get("company", {}).get("name", ""),
+                        "location": job.get("location", {}).get("city", "") + " " + job.get("location", {}).get("country", ""),
+                        "url": job.get("url", ""),
+                        "portal": "workable",
+                        "source": "fresh-24h",
+                    })
+    except Exception:
+        pass
+    return jobs
+
+
+def _search_jazzhr(query: str) -> list[dict]:
+    """JazzHR — search through Freehire aggregator (which indexes JazzHR boards)."""
+    result = search_freehire(query, jobage_days=1, limit=20, countries=["IN"])
+    for j in result.get("results", []):
+        j["portal"] = "jazzhr-via-freehire"
+        j["source"] = "fresh-24h"
+    return result.get("results", [])
+
+
+def _search_icims(query: str, location: str = "India") -> list[dict]:
+    """
+    iCIMS — no universal public API. We fetch the iCIMS jobs listing page for
+    known large Indian fintech/bank employers and parse the JSON embed.
+    """
+    jobs = []
+    # Known iCIMS portals for major target companies
+    portals_list = [
+        ("https://careers-visa.icims.com/jobs/search?pr=1&searchKeyword=product+manager", "Visa"),
+        ("https://careers-mastercard.icims.com/jobs/search?pr=1&searchKeyword=product+manager", "Mastercard"),
+    ]
+    for url, company in portals_list:
+        html = _safe_get(url)
+        if html:
+            parsed = _extract_jobs_from_html(html, url, "icims")
+            for j in parsed:
+                j["company"] = company
+                jobs.append(j)
+    return jobs
+
+
+def search_fresh_24h(
+    queries: list[str] | None = None,
+    location: str = "Bangalore",
+    enabled_portals: list[str] | None = None,
+) -> dict:
+    """
+    Master 24-hour fresh-jobs scraper. Hits Lever, Ashby, Greenhouse,
+    SmartRecruiters, Workday, Glassdoor, Workable, JazzHR/Freehire, iCIMS.
+
+    Returns:
+        {
+            "total": int,
+            "results": [ {title, company, location, url, portal, source}, ... ],
+            "portal_counts": { portal_name: count, ... },
+            "errors": [],
+        }
+    """
+    queries = queries or _DEFAULT_QUERIES
+    enabled = set(enabled_portals or [
+        "lever", "ashby", "greenhouse", "smartrecruiters",
+        "workday", "glassdoor", "workable", "freehire", "icims",
+    ])
+    all_jobs: list[dict] = []
+    portal_counts: dict[str, int] = {}
+    errors: list[str] = []
+
+    scraper_map = {
+        "lever": lambda q: _search_lever(q, location),
+        "ashby": lambda q: _search_ashby(q, location),
+        "greenhouse": lambda q: _search_greenhouse(q, location),
+        "smartrecruiters": lambda q: _search_smartrecruiters(q, location),
+        "workday": lambda q: _search_workday(q, location),
+        "glassdoor": lambda q: _search_glassdoor(q, location),
+        "workable": lambda q: _search_workable(q, location),
+        "icims": lambda q: _search_icims(q, location),
+        "freehire": lambda q: search_freehire(q, jobage_days=1, limit=20, countries=["IN"]).get("results", []),
+        "linkedin": lambda q: search_linkedin(q, location=location, jobage_days=1).get("results", []),
+    }
+
+    seen_urls: set[str] = set()
+
+    for portal_name, scraper_fn in scraper_map.items():
+        if portal_name not in enabled:
+            continue
+        try:
+            for q in queries[:2]:  # max 2 queries per portal to stay polite
+                raw = scraper_fn(q)
+                added = 0
+                for job in raw:
+                    url = (job.get("url") or "").strip().rstrip("/")
+                    if not url or url in seen_urls:
+                        continue
+                    seen_urls.add(url)
+                    all_jobs.append(job)
+                    added += 1
+                portal_counts[portal_name] = portal_counts.get(portal_name, 0) + added
+        except Exception as exc:
+            errors.append(f"{portal_name}: {exc}")
+
+    return {
+        "total": len(all_jobs),
+        "results": all_jobs,
+        "portal_counts": portal_counts,
+        "errors": errors,
+    }

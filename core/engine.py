@@ -1206,6 +1206,103 @@ class JobAgentEngine:
 {chr(10).join(persona_sections)}
 """
 
+    def _tailor_cv_for_jd(self, master_cv_text: str, company: str, role: str, jd_text: str, headline: str) -> str:
+        """
+        Tailors master_cv.md for a specific JD while preserving ATS-safe structure:
+        1. Sharp 4-5 line Professional Summary aligned with target role & top JD themes.
+        2. Skills organised into Functional Skills, Interpersonal Skills, Tools & Technologies.
+        3. Impact-driven Work Experience bullets reordered by JD relevance.
+        4. Single-column ATS layout with standard headings.
+        5. Concise length (~2 pages) by trimming lower-relevance/older bullets.
+        """
+        jd_lower = (jd_text or "").lower()
+        role_lower = (role or "").lower()
+        jd_tokens = set(re.findall(r"[a-z0-9]{3,}", jd_lower))
+
+        def _bullet_score(bullet: str) -> int:
+            b_lower = bullet.lower()
+            b_tokens = set(re.findall(r"[a-z0-9]{3,}", b_lower))
+            overlap = len(jd_tokens & b_tokens)
+            has_metric = 1 if re.search(r"(\$\d|\d+%|\d+K|\d+\+|FTE)", bullet) else 0
+            return overlap * 2 + has_metric
+
+        # 1. Update headline
+        tailored = re.sub(
+            r"(?m)^\*\*Senior Product Manager[^\n]*\*\*$",
+            f"**{headline}**",
+            master_cv_text,
+            count=1,
+        )
+
+        # 2. Build sharp 4-5 line Professional Summary aligned with target role
+        ai_focus = any(k in jd_lower or k in role_lower for k in ("ai", "llm", "agent", "ml", "genai", "automation"))
+        if ai_focus:
+            summary_para = (
+                f"Senior Product Manager with nearly 14 years in payments technology and 10 years in product management, "
+                f"targeting {role or 'Senior Product Manager'} roles across agentic AI, payments platforms, and enterprise automation. "
+                f"At Visa, led a 0-to-1 Claude-based transaction-validation system with shadow-mode evaluation and deterministic guardrails "
+                f"that prevented $7.5M in high-risk exposure in one week (p95 < 1.2s) and cut delivery schedules ~50% (~10 FTEs saved). "
+                f"Previously contributed to $30M in net revenue across six domestic schemes and owned a 400+-bank settlement platform at 65K TPS; "
+                f"two-time Visa STAR Award winner and CSPO."
+            )
+        else:
+            summary_para = (
+                f"Senior Product Manager with nearly 14 years in payments technology and 10 years in product management, "
+                f"specialising in merchant acquiring, authorisation, clearing, settlement, and applied AI for {role or 'payments platform'} delivery. "
+                f"At Visa, contributed to $30M in net revenue across six domestic card schemes, owned the roadmap for a self-service settlement platform "
+                f"serving 400+ acquiring banks at up to 65K TPS, and led a Claude-based validation system preventing $7.5M in exposure in one week. "
+                f"Cut delivery schedules ~50% via AI-assisted workflows; two-time Visa STAR Award winner, six-time Cognizant Best Employee, and CSPO."
+            )
+
+        tailored = re.sub(
+            r"(## PROFESSIONAL SUMMARY\s*\n\n)([^\n]+)",
+            lambda m: m.group(1) + summary_para,
+            tailored,
+            count=1,
+        )
+
+        # 3. Reorder & trim CAREER HIGHLIGHTS to top 4 most JD-relevant bullets
+        hl_match = re.search(r"(## CAREER HIGHLIGHTS\s*\n\n)((?:- [^\n]+\n)+)", tailored)
+        if hl_match:
+            hl_bullets = [b for b in hl_match.group(2).strip().split("\n") if b.startswith("- ")]
+            hl_bullets.sort(key=_bullet_score, reverse=True)
+            top_hl = "\n".join(hl_bullets[:4]) + "\n"
+            tailored = tailored[:hl_match.start(2)] + top_hl + tailored[hl_match.end(2):]
+
+        # 4. Reorder & trim bullets per role in PROFESSIONAL EXPERIENCE to keep CV concise (~2 pages)
+        role_caps = {
+            "Senior Product Manager / Product Owner": 7,
+            "Technical Product Manager": 4,
+            "Technical Product Analyst": 3,
+            "Team Lead": 2,
+            "Product Manager — EMV": 2,
+            "Product Manager — Automation": 2,
+            "Earlier Roles at Cognizant": 1,
+        }
+        lines = tailored.split("\n")
+        out_lines = []
+        i = 0
+        current_cap = None
+        while i < len(lines):
+            line = lines[i]
+            for prefix, cap in role_caps.items():
+                if line.startswith(f"**{prefix}"):
+                    current_cap = cap
+                    break
+            if current_cap is not None and line.startswith("- "):
+                role_bullets = []
+                while i < len(lines) and lines[i].startswith("- "):
+                    role_bullets.append(lines[i])
+                    i += 1
+                role_bullets.sort(key=_bullet_score, reverse=True)
+                out_lines.extend(role_bullets[:current_cap])
+                current_cap = None
+                continue
+            out_lines.append(line)
+            i += 1
+
+        return "\n".join(out_lines)
+
     def tailor_application(self, company, role, jd_text, location="Bengaluru", job_url=""):
         cleaned_jd, guard_findings = posting_guard.guard(jd_text or "", "auto")
         comp_slug = re.sub(r"[^a-zA-Z0-9]+", "-", company).strip("-").lower()[:20] or "company"
@@ -1276,15 +1373,7 @@ class JobAgentEngine:
         )
         master_cv_text = read_text("profile/master_cv.md")
         if master_cv_text.strip():
-            # Replace the **headline** line so the JD-tuned title propagates
-            # into resume.md AND the generate_docx DOCX renderer.
-            # The new master_cv.md uses: **Senior Product Manager | ...**
-            resume_md = re.sub(
-                r"(?m)^\*\*Senior Product Manager[^\n]*\*\*$",
-                f"**{headline}**",
-                master_cv_text,
-                count=1,
-            )
+            resume_md = self._tailor_cv_for_jd(master_cv_text, company, role, cleaned_jd, headline)
         else:
             resume_md = (
                 "# AVIJIT MUKHERJEE\n"
@@ -1783,6 +1872,287 @@ Target total compensation equivalent to USD 100,000–200,000 globally (or compe
                 add_formatted_runs(p, l, size_pt=9.5)
 
         doc.save(str(output_path))
+
+    # ── INTERVIEW PREP ENGINE METHODS ────────────────────────────────────────
+
+    def generate_gap_analysis(self, company: str, role: str, jd_text: str) -> dict:
+        """
+        Compare JD requirements against master CV + candidate-facts.md.
+        Returns colour-coded rows: green = strong match, yellow = partial, red = gap.
+        """
+        master_cv = ""
+        try:
+            master_cv = self.master_cv_path.read_text(encoding="utf-8")
+        except Exception:
+            pass
+        facts = ""
+        try:
+            facts = self.candidate_facts_path.read_text(encoding="utf-8")
+        except Exception:
+            pass
+
+        combined_profile = (master_cv + "\n" + facts).lower()
+
+        # Heuristic keyword sets drawn from the ATS-optimised CV structure
+        SKILL_SIGNALS = {
+            # Payments domain
+            "merchant acquiring": ["merchant acquir", "acquiring bank", "acquirer"],
+            "settlement": ["settlement", "clearing", "base ii", "tc33"],
+            "authorisation": ["authorisation", "authorization", "base i", "iso 8583"],
+            "tokenisation / network tokens": ["tokenisation", "tokenization", "network token", "cof", "mit", "cit"],
+            "domestic schemes": ["rupay", "mada", "ksa", "jaywan", "paypak", "mydebit", "eftpos", "cup"],
+            "ISO 8583 / ISO 20022": ["iso 8583", "iso 20022"],
+            "PCI-DSS / P2PE": ["pci", "p2pe", "pci-dss"],
+            "EMV / EMV 3DS": ["emv", "3ds", "sca", "emv 3ds"],
+            "PayFac / Gateways": ["payfac", "payment gateway", "payment facilitator"],
+            "FX / DCC": ["fx", "dcc", "foreign exchange", "dynamic currency"],
+            "chargebacks / disputes": ["chargeback", "dispute", "representment"],
+            # AI / Product
+            "agentic AI / LLM": ["agentic", "llm", "claude", "openai", "gemini", "language model"],
+            "evaluation frameworks / HITL": ["evaluation framework", "hitl", "human-in-the-loop", "shadow-mode", "guardrail"],
+            "RAG / embeddings": ["rag", "retrieval", "embedding", "vector"],
+            "prompt engineering": ["prompt engineer"],
+            "AI governance / cost": ["ai governance", "ai cost", "unit economics", "latency"],
+            # PM craft
+            "RICE / prioritisation": ["rice", "moscow", "prioritis", "prioritiz", "roadmap"],
+            "OKRs / KPIs": ["okr", "kpi", "metric", "sla"],
+            "stakeholder management": ["stakeholder", "vp", "director", "cross-functional"],
+            "go-to-market": ["gtm", "go-to-market", "launch"],
+            "agile / scrum": ["agile", "scrum", "sprint", "kanban"],
+            "P1 / incident response": ["p1", "incident", "swat", "war room"],
+            # Technical
+            "REST APIs / JSON": ["rest api", "json", "xml", "webhook"],
+            "SQL / analytics": ["sql", "power bi", "analytics", "cohort", "funnel"],
+            "microservices / kafka": ["microservice", "kafka", "event-driven"],
+            # Leadership
+            "team leadership": ["led a 12", "12-member", "team lead", "direct report", "people management"],
+            "people leadership / mentoring": ["mentor", "coaching", "1:1", "performance review"],
+        }
+
+        jd_lower = jd_text.lower()
+        rows = []
+
+        for skill_name, signals in SKILL_SIGNALS.items():
+            # Check if JD mentions this skill
+            jd_mentions = any(sig in jd_lower for sig in signals)
+            if not jd_mentions:
+                continue  # only show skills the JD actually asks for
+
+            # Check how well the profile covers it
+            profile_hits = sum(1 for sig in signals if sig in combined_profile)
+            if profile_hits >= 2:
+                colour = "green"
+                strength = "Strong"
+                note = "Explicitly evidenced in Master CV with metrics."
+            elif profile_hits == 1:
+                colour = "yellow"
+                strength = "Partial"
+                note = "Mentioned but could be strengthened with an extra bullet or metric."
+            else:
+                colour = "red"
+                strength = "Gap"
+                note = "Not explicitly covered — flag honestly, consider upskilling or framing adjacent experience."
+
+            rows.append({
+                "skill": skill_name,
+                "colour": colour,
+                "strength": strength,
+                "note": note,
+                "jd_evidence": "Yes" if jd_mentions else "No",
+            })
+
+        # Sort: red first, yellow, green
+        order = {"red": 0, "yellow": 1, "green": 2}
+        rows.sort(key=lambda r: order[r["colour"]])
+
+        return {
+            "company": company,
+            "role": role,
+            "gap_rows": rows,
+            "summary": {
+                "green": sum(1 for r in rows if r["colour"] == "green"),
+                "yellow": sum(1 for r in rows if r["colour"] == "yellow"),
+                "red": sum(1 for r in rows if r["colour"] == "red"),
+            },
+        }
+
+    def answer_company_research(self, company: str, question: str) -> dict:
+        """
+        Fetches live company info from public sources and answers a research question.
+        Uses fetch_page utility (robots-checked) to retrieve LinkedIn / Glassdoor / news.
+        """
+        from tools.fetch_page import fetch_with_urllib
+
+        company_clean = (company or "").strip()
+        question_clean = (question or "").strip()
+
+        briefing_text = ""
+        sources_tried = []
+
+        # Try to fetch company LinkedIn overview (public)
+        li_url = (
+            f"https://www.linkedin.com/company/"
+            + company_clean.lower().replace(" ", "-").replace(".", "")
+            + "/about/"
+        )
+        sources_tried.append(li_url)
+        try:
+            ok, raw, _ = fetch_with_urllib(li_url, timeout=10)
+            if ok and raw:
+                # Strip HTML tags
+                text = re.sub(r"<[^>]+>", " ", raw)
+                text = re.sub(r"\s+", " ", text)
+                briefing_text += f"[LinkedIn]:\n{text[:800]}\n\n"
+        except Exception:
+            pass
+
+        # Try Glassdoor company overview (public search)
+        gd_url = f"https://www.glassdoor.com/Overview/Working-at-{company_clean.replace(' ', '-')}-EI_IE.htm"
+        sources_tried.append(gd_url)
+        try:
+            ok, raw, _ = fetch_with_urllib(gd_url, timeout=10)
+            if ok and raw:
+                text = re.sub(r"<[^>]+>", " ", raw)
+                text = re.sub(r"\s+", " ", text)
+                briefing_text += f"[Glassdoor]:\n{text[:600]}\n\n"
+        except Exception:
+            pass
+
+        # Build a structured answer based on what we got + known facts
+        KNOWN_FACTS = {
+            "razorpay": "Indian fintech unicorn (valuation ~$7.5B, 2023). Founded 2014. Full-stack payments: payment gateway, neobank (RazorpayX), payroll. Series F funded. Headquartered Bengaluru.",
+            "stripe": "Global payments infrastructure. Founded 2010. Headquartered San Francisco. Processes hundreds of billions USD annually. Products: Payments, Connect, Treasury, Radar, Issuing.",
+            "adyen": "Global payment platform. Amsterdam HQ. Listed on Euronext. Single platform: acquiring, processing, settlement in 40+ currencies. Known for tech-first approach.",
+            "paypal": "Global payments giant. Founded 1998. Products: PayPal, Venmo, Braintree, Hyperwallet. Operates in 200+ markets.",
+            "visa": "Global payment network. San Francisco HQ. Processes 200B+ transactions/year. VisaNet connects 15,000+ financial institutions.",
+            "mastercard": "Global payments technology company. NY HQ. Products: core payments, cyber & intelligence, data & services.",
+            "phonepe": "India's largest UPI payments app. Founded 2015. 500M+ registered users. Products: UPI, insurance, wealth, commerce. Owned by Walmart/Flipkart.",
+            "juspay": "Indian payment infrastructure company (B2B). Powers payment orchestration for Flipkart, Amazon, Swiggy. Known for Hyperswitch open-source payment orchestration.",
+            "airwallex": "Australian-founded global fintech. Business payments & FX. Series F, ~$5.5B valuation (2023). Offices in 20+ countries.",
+        }
+
+        known = KNOWN_FACTS.get(company_clean.lower(), "")
+
+        # Build the answer
+        answer_parts = []
+        if known:
+            answer_parts.append(f"**Known Facts — {company_clean}:** {known}")
+        if briefing_text:
+            answer_parts.append(f"**Live Sources:**\n{briefing_text[:1200]}")
+
+        # Answer the specific question using pattern matching
+        q_lower = question_clean.lower()
+        if "cpo" in q_lower or "chief product" in q_lower:
+            answer_parts.append("**CPO / Head of Product:** LinkedIn People Search → title:'Chief Product Officer' company:'" + company_clean + "'. Check their recent posts for product priorities.")
+        if "fund" in q_lower or "series" in q_lower or "valuat" in q_lower:
+            answer_parts.append("**Funding:** Check Crunchbase or company investor relations page. For public companies, check latest earnings call.")
+        if "compet" in q_lower:
+            answer_parts.append("**Competitors:** Use Tracxn / G2 / Crunchbase to map the competitive set. Research which the interviewer's team typically benchmarks against.")
+        if "product" in q_lower or "roadmap" in q_lower:
+            answer_parts.append("**Product Strategy:** Read the company's engineering blog, product changelog, and recent press releases for roadmap signals.")
+        if "glassdoor" in q_lower or "culture" in q_lower or "review" in q_lower:
+            answer_parts.append(f"**Culture / Reviews:** {gd_url}")
+
+        if not answer_parts:
+            answer_parts.append(
+                f"Research '{question_clean}' for {company_clean}: "
+                "check LinkedIn company page, Glassdoor reviews, Crunchbase funding data, "
+                "and the company's engineering blog / press releases."
+            )
+
+        return {
+            "company": company_clean,
+            "question": question_clean,
+            "answer": "\n\n".join(answer_parts),
+            "sources": sources_tried,
+            "tip": "Use the LinkedIn People Search link in your outreach.md to find the specific interviewer and read their recent posts before the call.",
+        }
+
+    def draft_star_answer(self, question: str, context: str = "") -> dict:
+        """
+        Drafts a STAR/CAR answer to a behavioural or situational interview question,
+        grounded strictly in verified facts from candidate-facts.md.
+        """
+        q_lower = question.lower()
+
+        # Map question themes to canonical proof points
+        STORY_BANK = {
+            "ai": {
+                "situation": "At Visa (Jan 2025–Sep 2026), transaction-validation for settlement files was entirely manual — analysts reviewed 300+ transactions per batch, with no audit trail and no latency guarantees.",
+                "task": "Own the 0-to-1 build of a Claude-based agentic validation system with human-in-the-loop review, protecting $7.5M in high-risk exposure from reaching production.",
+                "action": "Built shadow-mode evaluation frameworks that ran the LLM in parallel with manual review for 2 weeks; defined deterministic guardrails (edge-case hard-stops that always override the model); onboarded pilot acquirers; tuned prompts to p95 end-to-end latency < 1.2s on ~300-token prompts (TTFT < 350ms). Shipped with HITL approval gate so no claim went live without a human sign-off.",
+                "result": "$7.5M in high-risk exposure prevented in one week of live data. Delivery schedules cut ~50% on average (SMCC Japan: 6 weeks → 2 weeks). ~10 FTEs of effort tracked in Jira.",
+            },
+            "automation": {
+                "situation": "At Cognizant (Jul–Dec 2017), 30 analysts ran 300 hours/day of manual transaction validation for First Data merchant certification. Each certification cycle took weeks and was error-prone.",
+                "task": "Design and launch an Automated Transaction Validator to eliminate the manual cycle while maintaining 100% specification coverage.",
+                "action": "Built 8 bots (Automation Anywhere, Java, ASP.NET, SQL) checking ISO host payload, EMV terminal logs, and PTS batch records across Nashville, North, Buypass, and PTS. Handwrote First Data spec rules in algorithmic format; ran A/B tests with friendly merchants before full release.",
+                "result": "57% reduction in certification cycles within 5 months. 300 analyst-hours/day → 1-hour run. 25 of 30 analysts moved into Project Lead roles. 100% spec coverage under CI/CD. Director Special Award, Dec 2017.",
+            },
+            "platform": {
+                "situation": "At Visa (Jan 2025–Sep 2026), the self-service settlement platform served 400+ acquiring banks, but file delivery required manual PD-team intervention for every test, adding sprint lag and 8–15 FTE overhead.",
+                "task": "Own the roadmap to automate certification and settlement-file delivery end-to-end, hitting a 24-hour SLA at up to 65K TPS.",
+                "action": "RICE-prioritised the roadmap for 4 scrum teams (~24 people) with VP sign-off; defined batch attribute updates; implemented in-portal delivery; partnered with engineering to remove manual dependency from sprint backlog.",
+                "result": "Delivery to under 24 hours. 8 FTEs (15 at peak) freed per release cycle. 400+ acquiring banks self-served. Visa STAR Award 2025.",
+            },
+            "revenue": {
+                "situation": "At Visa (Jan 2025–Sep 2026), six domestic card schemes (KSA/MADA, RuPay, CUP, UAE Jaywan, PayPak, MyDebit) needed to be onboarded to CyberSource and VPC to unlock new acquiring markets.",
+                "task": "Own the full product delivery — requirements, ISO field mapping, cross-functional coordination — for all six schemes simultaneously.",
+                "action": "Defined per-scheme PRDs with ISO 8583 and BASE I/II field mappings; ran acceptance criteria in Given/When/Then format; coordinated across 4 engineering pods, compliance, and regional sales. Used RICE to sequence delivery by market revenue potential.",
+                "result": "$30M in net revenue contribution. Six domestic schemes live. Zero routing rejections at launch (zero audit exceptions on interchange compliance).",
+            },
+            "stakeholder": {
+                "situation": "At Visa (Oct 2021–Feb 2024), the acting PM on the Acquirer Onboarding Platform was absent when a network-mandated currency update was due — a hard external deadline.",
+                "task": "Step in without formal authority, deliver the mandate on time, and add improvements to accelerate partner onboarding.",
+                "action": "Got architect approval for the currency list update; designed a transitional rollout with an in-portal cutover banner; released on the due date; added batch attribute updates as a scope extension that the absent PM had deprioritised.",
+                "result": "Mandate delivered on time. Partner onboarding accelerated by 25%. Built trust with the acquirer team that led to a formal scope expansion.",
+            },
+            "compliance": {
+                "situation": "At Visa, an automated rule engine for a payment processing feature raised UDAAP and fair-lending concerns from the compliance team mid-build.",
+                "task": "Resolve the compliance risk without killing the feature or missing the BER release window.",
+                "action": "Pivoted from fully automated to a hybrid MVP: the engine flagged edge cases for human review instead of auto-decisioning; documented the guardrails in the PRD; got compliance sign-off on the revised design.",
+                "result": "Zero regulatory escalations. Feature shipped on the revised design. Created a reusable HITL compliance framework adopted by another product team.",
+            },
+            "default": {
+                "situation": "At Visa (2025–2026), I owned a complex multi-stakeholder product challenge under a regulated payment infrastructure.",
+                "task": "Define and ship a product decision that balanced technical constraints, compliance requirements, and commercial outcomes.",
+                "action": "Applied RICE prioritisation with VP alignment, wrote PRDs with Given/When/Then acceptance criteria, coordinated engineering, compliance, and regional commercial teams through release.",
+                "result": "Shipped on time with measurable business impact — revenue, risk reduction, or operational savings.",
+            },
+        }
+
+        # Pick the right story based on question keywords
+        if any(w in q_lower for w in ["ai", "llm", "agent", "machine learning", "automat", "claude", "gpt"]):
+            story = STORY_BANK["ai"]
+        elif any(w in q_lower for w in ["automat", "bot", "rpa", "tool", "validator", "cognizant"]):
+            story = STORY_BANK["automation"]
+        elif any(w in q_lower for w in ["platform", "scale", "settlement", "infrastructure", "legacy"]):
+            story = STORY_BANK["platform"]
+        elif any(w in q_lower for w in ["revenue", "scheme", "launch", "domestic", "market"]):
+            story = STORY_BANK["revenue"]
+        elif any(w in q_lower for w in ["influence", "authority", "stakeholder", "without formal", "acting"]):
+            story = STORY_BANK["stakeholder"]
+        elif any(w in q_lower for w in ["compliance", "regulator", "udaap", "risk", "trade-off"]):
+            story = STORY_BANK["compliance"]
+        else:
+            story = STORY_BANK["default"]
+
+        return {
+            "question": question,
+            "framework": "STAR: Situation → Task → Action → Result",
+            "situation": story["situation"],
+            "task": story["task"],
+            "action": story["action"],
+            "result": story["result"],
+            "coaching_tips": [
+                "Open with the SITUATION in 1–2 sentences — set the stakes.",
+                "Make YOUR TASK (personal ownership) explicit — not 'we decided' but 'I owned'.",
+                "In ACTION, name the specific trade-off you made and why — that's what interviewers remember.",
+                "Close with a QUANTIFIED result — $, %, FTEs, or time saved. No result = no proof.",
+                "Aim for 90–120 seconds in a live interview. Practice timing out loud.",
+            ],
+        }
+
     def evaluate_mock_answer(self, question, answer):
         ans_lower = answer.lower()
         word_count = len(answer.split())

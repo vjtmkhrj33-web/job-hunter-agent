@@ -254,6 +254,21 @@
           </div>
           <div id="scrape-status-banner" class="text-slate-500 font-medium">Ready to scrape live roles</div>
         </div>
+
+        <!-- Fresh 24H section -->
+        <div class="border-t border-slate-200 pt-3 mt-2">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <span class="text-xs font-bold text-emerald-700">⚡ Fresh 24H — Beat The Crowd</span>
+              <p class="text-[11px] text-slate-500">Hits Lever, Ashby, Greenhouse, SmartRecruiters, Workday, Glassdoor, Workable, iCIMS directly — no API key</p>
+            </div>
+            <button onclick="runFresh24H()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition shadow-sm">
+              ⚡ Find Fresh Jobs (Last 24H)
+            </button>
+          </div>
+          <div id="fresh24h-status" class="text-xs text-slate-500 mt-1 hidden"></div>
+          <div id="fresh24h-results" class="mt-3 space-y-2 hidden"></div>
+        </div>
       </div>
 
       <!-- Scraped & Ranked Pool Table -->
@@ -599,60 +614,228 @@
 
     <!-- TAB 7: INTERVIEW PREP & MOCK SIMULATOR -->
     <section id="tab-interview" class="tab-content space-y-6">
-      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 class="text-lg font-bold text-slate-900">Interview Prep &amp; Interactive Mock Simulator</h2>
-          <p class="text-xs text-slate-500 mt-1">Story hooks drawn directly from <code>candidate-facts.md</code> (RICE roadmap, Apple Pay RBI trade-off, Acquirer Onboarding UI, Fast Refund AI, 10 FTEs).</p>
-        </div>
-        <div class="flex items-center space-x-2">
-          <label class="text-xs font-semibold text-slate-600">Company Context:</label>
-          <select id="mock-company-select" onchange="loadPrepBrief()" class="text-xs border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-slate-800 font-medium">
-            <option value="Razorpay">Razorpay</option>
-            <option value="Stripe">Stripe</option>
-            <option value="PayPal">PayPal</option>
-            <option value="Adyen">Adyen</option>
-            <option value="Commercial Bank of Dubai (CBD)">Commercial Bank of Dubai (CBD)</option>
-            <option value="Google">Google</option>
-          </select>
+
+      <!-- Interview Prep Sub-tab Nav -->
+      <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+        <div class="flex flex-wrap gap-2 text-xs font-semibold">
+          <button onclick="switchInterviewTab('itab-screening')" id="ibtn-screening" class="itab-btn px-3 py-1.5 rounded-lg border border-blue-600 bg-blue-600 text-white transition">📋 Pre-Screening Q&amp;A</button>
+          <button onclick="switchInterviewTab('itab-prepare')" id="ibtn-prepare" class="itab-btn px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200 transition">🎯 Prepare for Interview</button>
+          <button onclick="switchInterviewTab('itab-tripleA')" id="ibtn-tripleA" class="itab-btn px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200 transition">🏆 Why Hire Me? (Triple-A)</button>
+          <button onclick="switchInterviewTab('itab-followup')" id="ibtn-followup" class="itab-btn px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200 transition">📨 Follow-Up Drafts</button>
+          <button onclick="switchInterviewTab('itab-mock')" id="ibtn-mock" class="itab-btn px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200 transition">🎓 Mock Simulator</button>
         </div>
       </div>
 
-      <div class="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl p-5 shadow-sm space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-bold text-blue-900 uppercase tracking-wider">⏱️ 60-Second "Tell Me About Yourself" Pitch</span>
-          <span class="text-[11px] text-blue-700 font-semibold">Grounded in Facts Bank</span>
+      <!-- 1a. PRE-SCREENING Q&A -->
+      <div id="itab-screening" class="interview-sub-tab space-y-4">
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h2 class="text-base font-bold text-slate-900">📋 Pre-Screening Questions — Ready Answers</h2>
+          <p class="text-xs text-slate-500 mt-1">Your drafted answers for every common recruiter screening question. Expand, review, and copy before any call.</p>
         </div>
-        <p id="prep-pitch-text" class="text-xs text-slate-700 leading-relaxed font-medium">Loading tailored elevator pitch...</p>
+        <div id="screening-cards" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="col-span-full text-center text-slate-400 text-xs py-6">Loading screening Q&amp;A...</div>
+        </div>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
-          <h3 class="font-bold text-slate-900 text-sm pb-2 border-b border-slate-100">Top 5 Target Questions &amp; STAR Hooks</h3>
-          <div id="prep-questions-list" class="space-y-3"></div>
-        </div>
+      <!-- 1b. PREPARE FOR INTERVIEW -->
+      <div id="itab-prepare" class="interview-sub-tab hidden space-y-6">
 
-        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between">
-          <div>
-            <h3 class="font-bold text-slate-900 text-sm pb-2 border-b border-slate-100">Interactive Mock Practice</h3>
-            <div class="mt-3">
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Selected Question:</label>
-              <p id="active-mock-question" class="text-xs text-blue-900 font-medium bg-blue-50/70 p-3 rounded-lg border border-blue-200">
-                Tell me about a time you identified a massive recurring operational bottleneck and automated it.
-              </p>
-            </div>
-            <div class="mt-4">
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Your Response:</label>
-              <textarea id="mock-answer-input" rows="5" class="w-full text-xs border border-slate-300 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="Frame Situation, Your Decision &amp; Trade-off, and Measurable Result..."></textarea>
-            </div>
-            <div class="mt-3 flex justify-end">
-              <button onclick="submitMockAnswer()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition shadow-sm">
-                🔍 Evaluate My Answer
-              </button>
-            </div>
+        <!-- Gap Analysis -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <div class="flex items-center gap-2 pb-2 border-b border-slate-100">
+            <span class="text-base">🟢</span>
+            <h3 class="font-bold text-slate-900 text-sm">Gap Analysis — JD vs. Your CV</h3>
+            <span class="ml-auto text-[10px] bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded-full">🟢 Strength  🟡 Partial  🔴 Gap</span>
           </div>
-          <div id="mock-eval-result" class="hidden mt-4 p-4 rounded-xl border text-xs space-y-2"></div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <input id="gap-company" type="text" placeholder="Company name" class="border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none">
+            <input id="gap-role" type="text" placeholder="Role / Job Title" class="border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none">
+          </div>
+          <textarea id="gap-jd" rows="5" class="w-full text-xs border border-slate-300 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="Paste the full Job Description here..."></textarea>
+          <div class="flex justify-between items-center">
+            <div id="gap-summary" class="text-xs text-slate-500"></div>
+            <button onclick="runGapAnalysis()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition shadow-sm">🔍 Analyse Gap</button>
+          </div>
+          <div id="gap-results" class="hidden overflow-x-auto">
+            <table class="w-full text-xs border-collapse">
+              <thead><tr class="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider">
+                <th class="py-2 px-3 text-left">Requirement</th>
+                <th class="py-2 px-3 text-left">Your Evidence</th>
+                <th class="py-2 px-3 text-left w-28">Status</th>
+              </tr></thead>
+              <tbody id="gap-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Company Research Chat -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <div class="flex items-center gap-2 pb-2 border-b border-slate-100">
+            <span class="text-base">🔎</span>
+            <h3 class="font-bold text-slate-900 text-sm">Company Research — Live Q&amp;A Panel</h3>
+          </div>
+          <div class="flex flex-wrap gap-3 text-xs">
+            <input id="research-company" type="text" placeholder="Company name (e.g. Razorpay)" class="flex-1 min-w-36 border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none">
+            <input id="research-question" type="text" placeholder="Ask anything (e.g. What is their latest product launch?)" class="flex-[2] min-w-48 border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none" onkeydown="if(event.key==='Enter') runCompanyResearch()">
+            <button onclick="runCompanyResearch()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition shadow-sm">Ask →</button>
+          </div>
+          <div id="research-chat" class="space-y-3 max-h-80 overflow-y-auto"></div>
+        </div>
+
+        <!-- STAR Answer Drafter -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <div class="flex items-center gap-2 pb-2 border-b border-slate-100">
+            <span class="text-base">⭐</span>
+            <h3 class="font-bold text-slate-900 text-sm">STAR / CAR Answer Drafter</h3>
+          </div>
+          <div class="flex gap-3 text-xs">
+            <input id="star-question" type="text" placeholder="Paste any behavioural or situational question..." class="flex-1 border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none" onkeydown="if(event.key==='Enter') runStarDraft()">
+            <button onclick="runStarDraft()" class="bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition shadow-sm">Draft STAR →</button>
+          </div>
+          <div id="star-output" class="hidden space-y-3"></div>
+        </div>
+
+        <!-- Questions to Ask -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+          <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+            <div class="flex items-center gap-2">
+              <span class="text-base">❓</span>
+              <h3 class="font-bold text-slate-900 text-sm">3–5 Questions to Ask the Interviewer</h3>
+            </div>
+            <button onclick="copyToClipboard(document.getElementById('questions-to-ask').value)" class="text-xs text-blue-600 hover:underline font-semibold">📋 Copy All</button>
+          </div>
+          <textarea id="questions-to-ask" rows="7" class="w-full text-xs border border-slate-300 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:outline-none font-mono">1. What does success look like for this role in the first 90 days?
+2. How does the PM team collaborate with engineering and design — what is the typical squad structure?
+3. What are the biggest product challenges the team is working through right now?
+4. How does leadership measure product impact — OKRs, NPS, or revenue metrics?
+5. What is one thing you wish you had known before joining this company?</textarea>
         </div>
       </div>
+
+      <!-- 1c. TRIPLE-A — WHY HIRE ME -->
+      <div id="itab-tripleA" class="interview-sub-tab hidden space-y-4">
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <h2 class="text-base font-bold text-slate-900">🏆 Why Should We Hire You? — Triple-A Framework</h2>
+          <p class="text-xs text-slate-500">Acknowledgement → Action → Accountability. Auto-tailored to company &amp; role.</p>
+          <div class="flex gap-3 text-xs flex-wrap">
+            <input id="tripleA-company" type="text" placeholder="Company name" class="flex-1 min-w-36 border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none">
+            <input id="tripleA-role" type="text" placeholder="Role / Job Title" class="flex-1 min-w-36 border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none">
+            <button onclick="runTripleA()" class="bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition shadow-sm">Generate Draft →</button>
+          </div>
+        </div>
+        <div id="tripleA-cards" class="grid grid-cols-1 md:grid-cols-3 gap-4 hidden">
+          <div class="bg-white p-5 rounded-xl border border-blue-200 shadow-sm space-y-3">
+            <div class="flex items-center gap-2"><span class="text-xl">🤝</span><h3 class="font-bold text-blue-900 text-sm">A1 — Acknowledgement</h3></div>
+            <p class="text-[11px] text-slate-500">Thank them, acknowledge market conditions, show empathy for their challenge.</p>
+            <div id="tripleA-ack" class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap border border-blue-100 rounded-lg p-3 bg-blue-50/40 min-h-20"></div>
+            <button onclick="copyToClipboard(document.getElementById('tripleA-ack').innerText)" class="text-xs text-blue-600 hover:underline font-semibold">📋 Copy</button>
+          </div>
+          <div class="bg-white p-5 rounded-xl border border-emerald-200 shadow-sm space-y-3">
+            <div class="flex items-center gap-2"><span class="text-xl">🎯</span><h3 class="font-bold text-emerald-900 text-sm">A2 — Action</h3></div>
+            <p class="text-[11px] text-slate-500">Clear, specific points you will deliver.</p>
+            <div id="tripleA-action" class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap border border-emerald-100 rounded-lg p-3 bg-emerald-50/40 min-h-20"></div>
+            <button onclick="copyToClipboard(document.getElementById('tripleA-action').innerText)" class="text-xs text-emerald-600 hover:underline font-semibold">📋 Copy</button>
+          </div>
+          <div class="bg-white p-5 rounded-xl border border-amber-200 shadow-sm space-y-3">
+            <div class="flex items-center gap-2"><span class="text-xl">📊</span><h3 class="font-bold text-amber-900 text-sm">A3 — Accountability</h3></div>
+            <p class="text-[11px] text-slate-500">Offer to review performance after 6 months — signals confidence and ownership.</p>
+            <div id="tripleA-accountability" class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap border border-amber-100 rounded-lg p-3 bg-amber-50/40 min-h-20"></div>
+            <button onclick="copyToClipboard(document.getElementById('tripleA-accountability').innerText)" class="text-xs text-amber-600 hover:underline font-semibold">📋 Copy</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- FOLLOW-UP DRAFTS -->
+      <div id="itab-followup" class="interview-sub-tab hidden space-y-4">
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <h2 class="text-base font-bold text-slate-900">📨 Follow-Up — Email &amp; LinkedIn Message Drafts</h2>
+          <p class="text-xs text-slate-500">Copy &amp; paste ready. No integration required — you send it yourself.</p>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <input id="fu-company" type="text" placeholder="Company name" class="border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none">
+            <input id="fu-role" type="text" placeholder="Role / Job Title" class="border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none">
+            <input id="fu-interviewer" type="text" placeholder="Interviewer's first name" class="border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none">
+            <input id="fu-contact" type="text" placeholder="LinkedIn profile URL (optional)" class="border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none">
+          </div>
+          <div class="flex justify-end">
+            <button onclick="runFollowUp()" class="bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition shadow-sm">Generate Drafts →</button>
+          </div>
+        </div>
+        <div id="fu-output" class="hidden grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-slate-900 text-sm">📧 Email Draft</h3>
+              <button onclick="copyToClipboard(document.getElementById('fu-email-text').value)" class="text-xs text-blue-600 hover:underline font-semibold">📋 Copy</button>
+            </div>
+            <textarea id="fu-email-text" rows="10" class="w-full text-xs border border-slate-200 rounded-lg p-3 font-mono bg-slate-50 focus:ring-2 focus:ring-blue-500 focus:outline-none"></textarea>
+          </div>
+          <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-slate-900 text-sm">💼 LinkedIn Message</h3>
+              <button onclick="copyToClipboard(document.getElementById('fu-linkedin-text').value)" class="text-xs text-blue-600 hover:underline font-semibold">📋 Copy</button>
+            </div>
+            <textarea id="fu-linkedin-text" rows="10" class="w-full text-xs border border-slate-200 rounded-lg p-3 font-mono bg-slate-50 focus:ring-2 focus:ring-blue-500 focus:outline-none"></textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- MOCK SIMULATOR -->
+      <div id="itab-mock" class="interview-sub-tab hidden space-y-6">
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">🎓 Interactive Mock Simulator</h2>
+            <p class="text-xs text-slate-500 mt-1">Story hooks drawn directly from <code>candidate-facts.md</code> (RICE roadmap, Apple Pay RBI trade-off, Acquirer Onboarding UI, Fast Refund AI, 10 FTEs).</p>
+          </div>
+          <div class="flex items-center space-x-2">
+            <label class="text-xs font-semibold text-slate-600">Company Context:</label>
+            <select id="mock-company-select" onchange="loadPrepBrief()" class="text-xs border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-slate-800 font-medium">
+              <option value="Razorpay">Razorpay</option>
+              <option value="Stripe">Stripe</option>
+              <option value="PayPal">PayPal</option>
+              <option value="Adyen">Adyen</option>
+              <option value="Commercial Bank of Dubai (CBD)">Commercial Bank of Dubai (CBD)</option>
+              <option value="Google">Google</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl p-5 shadow-sm space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-blue-900 uppercase tracking-wider">⏱️ 60-Second "Tell Me About Yourself" Pitch</span>
+            <span class="text-[11px] text-blue-700 font-semibold">Grounded in Facts Bank</span>
+          </div>
+          <p id="prep-pitch-text" class="text-xs text-slate-700 leading-relaxed font-medium">Loading tailored elevator pitch...</p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
+            <h3 class="font-bold text-slate-900 text-sm pb-2 border-b border-slate-100">Top 5 Target Questions &amp; STAR Hooks</h3>
+            <div id="prep-questions-list" class="space-y-3"></div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between">
+            <div>
+              <h3 class="font-bold text-slate-900 text-sm pb-2 border-b border-slate-100">Interactive Mock Practice</h3>
+              <div class="mt-3">
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Selected Question:</label>
+                <p id="active-mock-question" class="text-xs text-blue-900 font-medium bg-blue-50/70 p-3 rounded-lg border border-blue-200">
+                  Tell me about a time you identified a massive recurring operational bottleneck and automated it.
+                </p>
+              </div>
+              <div class="mt-4">
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Your Response:</label>
+                <textarea id="mock-answer-input" rows="5" class="w-full text-xs border border-slate-300 rounded-lg p-3 focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="Frame Situation, Your Decision &amp; Trade-off, and Measurable Result..."></textarea>
+              </div>
+              <div class="mt-3 flex justify-end">
+                <button onclick="submitMockAnswer()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition shadow-sm">
+                  🔍 Evaluate My Answer
+                </button>
+              </div>
+            </div>
+            <div id="mock-eval-result" class="hidden mt-4 p-4 rounded-xl border text-xs space-y-2"></div>
+          </div>
+        </div>
+      </div>
+
     </section>
 
     <!-- TAB 8: INTEGRATIONS & CLOUD APIS -->
@@ -812,7 +995,7 @@
       if (tabId === 'applications') loadApplications();
       if (tabId === 'tracker') loadTracker();
       if (tabId === 'skills') loadSkillsBrain();
-      if (tabId === 'interview') loadPrepBrief();
+      if (tabId === 'interview') { loadScreeningQuestions(); loadPrepBrief(); }
       if (tabId === 'integrations') loadIntegrationsConfig();
     }
 
@@ -1544,6 +1727,171 @@
         ${data.vague_areas.length ? `<div><strong>Gaps:</strong> ${esc(data.vague_areas.join('; '))}</div>` : ''}
         <div class="p-2 bg-white/70 rounded border font-mono text-[11px] text-slate-800">${esc(data.tighter_version)}</div>
       `;
+    }
+
+    function copyToClipboard(text) {
+      navigator.clipboard?.writeText(text || '').then(() => {
+        alert('Copied to clipboard!');
+      }).catch(() => {});
+    }
+
+    function switchInterviewTab(subId) {
+      document.querySelectorAll('.interview-sub-tab').forEach(el => el.classList.add('hidden'));
+      const target = document.getElementById(subId);
+      if (target) target.classList.remove('hidden');
+      document.querySelectorAll('.itab-btn').forEach(btn => {
+        btn.classList.remove('bg-blue-600', 'text-white', 'border-blue-600');
+        btn.classList.add('bg-slate-100', 'text-slate-700', 'border-slate-300');
+      });
+      const btnId = subId.replace('itab-', 'ibtn-');
+      const activeBtn = document.getElementById(btnId);
+      if (activeBtn) {
+        activeBtn.classList.remove('bg-slate-100', 'text-slate-700', 'border-slate-300');
+        activeBtn.classList.add('bg-blue-600', 'text-white', 'border-blue-600');
+      }
+      if (subId === 'itab-screening') loadScreeningQuestions();
+    }
+
+    async function loadScreeningQuestions() {
+      const container = document.getElementById('screening-cards');
+      if (!container) return;
+      try {
+        const res = await fetch('/api/interview/screening_questions');
+        const data = await res.json();
+        const items = data.questions || data || [];
+        container.innerHTML = items.map((item, idx) => `
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-slate-900">${idx+1}. ${esc(item.label || item.topic || item.question)}</span>
+              <button data-ans="${esc(item.answer)}" onclick="copyToClipboard(this.dataset.ans)" class="text-[11px] text-blue-600 hover:underline font-semibold shrink-0">📋 Copy</button>
+            </div>
+            <p class="text-[11px] text-slate-500 italic">${esc(item.question || '')}</p>
+            <div class="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-3 leading-relaxed whitespace-pre-wrap">${esc(item.answer)}</div>
+          </div>
+        `).join('');
+      } catch (e) {
+        container.innerHTML = '<div class="col-span-full text-xs text-red-600 p-4">Failed to load screening questions.</div>';
+      }
+    }
+
+    async function runGapAnalysis() {
+      const company = document.getElementById('gap-company').value.trim() || 'Target Company';
+      const role = document.getElementById('gap-role').value.trim() || 'Senior Product Manager';
+      const jd_text = document.getElementById('gap-jd').value.trim();
+      if (!jd_text) return alert('Paste a Job Description first.');
+      const res = await fetch('/api/interview/gap_analysis', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ company, role, jd_text })
+      }).then(r => r.json());
+      const s = res.summary || {};
+      document.getElementById('gap-summary').innerHTML =
+        `<span class="text-emerald-700 font-bold">🟢 ${s.green||0} Strength</span> · <span class="text-amber-700 font-bold">🟡 ${s.yellow||0} Partial</span> · <span class="text-red-700 font-bold">🔴 ${s.red||0} Gap</span>`;
+      const badgeMap = {
+        green: '<span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold text-[10px]">🟢 Strength</span>',
+        yellow: '<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-bold text-[10px]">🟡 Partial</span>',
+        red: '<span class="bg-red-100 text-red-800 px-2 py-0.5 rounded-full font-bold text-[10px]">🔴 Gap</span>',
+      };
+      document.getElementById('gap-table-body').innerHTML = (res.rows || []).map(r => `
+        <tr>
+          <td class="py-2 px-3 font-medium text-slate-800">${esc(r.requirement)}</td>
+          <td class="py-2 px-3 text-slate-600">${esc(r.evidence)}</td>
+          <td class="py-2 px-3">${badgeMap[r.status] || esc(r.status)}</td>
+        </tr>
+      `).join('');
+      document.getElementById('gap-results').classList.remove('hidden');
+    }
+
+    async function runCompanyResearch() {
+      const company = document.getElementById('research-company').value.trim();
+      const question = document.getElementById('research-question').value.trim();
+      if (!company || !question) return alert('Enter both company name and question.');
+      const chat = document.getElementById('research-chat');
+      const userBubble = document.createElement('div');
+      userBubble.className = 'bg-blue-50 border border-blue-200 rounded-lg p-3 text-xs text-blue-950 font-medium';
+      userBubble.innerText = `Q (${company}): ${question}`;
+      chat.appendChild(userBubble);
+      document.getElementById('research-question').value = '';
+      const res = await fetch('/api/interview/company_research', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ company, question })
+      }).then(r => r.json()).catch(() => ({answer: 'Error fetching company research.'}));
+      const ansBubble = document.createElement('div');
+      ansBubble.className = 'bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed';
+      ansBubble.innerText = res.answer || JSON.stringify(res);
+      chat.appendChild(ansBubble);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    async function runStarDraft() {
+      const question = document.getElementById('star-question').value.trim();
+      if (!question) return alert('Enter a question first.');
+      const res = await fetch('/api/interview/star_draft', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ question })
+      }).then(r => r.json());
+      const out = document.getElementById('star-output');
+      out.classList.remove('hidden');
+      out.innerHTML = `
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div class="p-3 bg-slate-50 border border-slate-200 rounded-lg"><strong>Situation:</strong><p class="mt-1 text-slate-700">${esc(res.situation)}</p></div>
+          <div class="p-3 bg-slate-50 border border-slate-200 rounded-lg"><strong>Task:</strong><p class="mt-1 text-slate-700">${esc(res.task)}</p></div>
+          <div class="p-3 bg-slate-50 border border-slate-200 rounded-lg"><strong>Action:</strong><p class="mt-1 text-slate-700">${esc(res.action)}</p></div>
+          <div class="p-3 bg-emerald-50 border border-emerald-200 rounded-lg"><strong>Result:</strong><p class="mt-1 text-emerald-900 font-medium">${esc(res.result)}</p></div>
+        </div>
+        ${res.coaching_tips ? `<div class="text-[11px] text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg p-2.5">💡 <strong>Tips:</strong> ${esc(Array.isArray(res.coaching_tips) ? res.coaching_tips.join(' | ') : res.coaching_tips)}</div>` : ''}
+      `;
+    }
+
+    async function runTripleA() {
+      const company = document.getElementById('tripleA-company').value.trim() || 'the company';
+      const role = document.getElementById('tripleA-role').value.trim() || 'Senior Product Manager';
+      const res = await fetch(`/api/interview/triple_a?company=${encodeURIComponent(company)}&role=${encodeURIComponent(role)}`).then(r => r.json());
+      document.getElementById('tripleA-ack').innerText = res.acknowledgement || '';
+      document.getElementById('tripleA-action').innerText = res.action || '';
+      document.getElementById('tripleA-accountability').innerText = res.accountability || '';
+      document.getElementById('tripleA-cards').classList.remove('hidden');
+    }
+
+    async function runFollowUp() {
+      const company = document.getElementById('fu-company').value.trim() || 'Company';
+      const role = document.getElementById('fu-role').value.trim() || 'Senior Product Manager';
+      const interviewer = document.getElementById('fu-interviewer').value.trim() || 'Hiring Team';
+      const contact = document.getElementById('fu-contact').value.trim();
+      const res = await fetch(`/api/interview/follow_up_draft?company=${encodeURIComponent(company)}&role=${encodeURIComponent(role)}&interviewer=${encodeURIComponent(interviewer)}&contact=${encodeURIComponent(contact)}`).then(r => r.json());
+      document.getElementById('fu-email-text').value = res.email_draft || '';
+      document.getElementById('fu-linkedin-text').value = res.linkedin_draft || '';
+      document.getElementById('fu-output').classList.remove('hidden');
+    }
+
+    async function runFresh24H() {
+      const queries = document.getElementById('scrape-queries').value.split(',').map(q => q.trim()).filter(Boolean);
+      const location = document.getElementById('scrape-location').value;
+      const statusEl = document.getElementById('fresh24h-status');
+      statusEl.classList.remove('hidden');
+      statusEl.textContent = '⚡ Scraping 24H fresh jobs from Lever, Ashby, Greenhouse, SmartRecruiters, Workday, Glassdoor...';
+      const res = await fetch('/api/scrape/fresh24h', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({queries, location})
+      }).then(r => r.json()).catch(() => ({total:0, results:[], errors:['Network error']}));
+      statusEl.textContent = `Found ${res.total} fresh jobs across ${Object.keys(res.portal_counts||{}).join(', ') || 'ATS boards'}`;
+      const container = document.getElementById('fresh24h-results');
+      container.innerHTML = '';
+      if (res.results && res.results.length > 0) {
+        container.classList.remove('hidden');
+        res.results.forEach(j => {
+          const div = document.createElement('div');
+          div.className = 'flex items-center justify-between bg-slate-50 rounded-lg px-3 py-2 border border-slate-200 text-xs';
+          div.innerHTML = `<div><a href="${esc(j.url)}" target="_blank" class="font-semibold text-blue-700 hover:underline">${esc(j.title)}</a> <span class="text-slate-500">@ ${esc(j.company || 'Unknown')} · ${esc(j.location || '')}</span></div><span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold text-[10px]">${esc(j.portal)}</span>`;
+          container.appendChild(div);
+        });
+      }
+      if (res.errors && res.errors.length > 0) {
+        statusEl.textContent += ` | ${res.errors.length} portal(s) had errors`;
+      }
     }
 
     async function toggleScanner() {
