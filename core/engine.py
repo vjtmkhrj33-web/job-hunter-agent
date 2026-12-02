@@ -2,6 +2,7 @@ import os
 import re
 import csv
 import json
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -55,6 +56,7 @@ class JobAgentEngine:
         self.achievements_path = self.base_dir / "profile" / "achievements.md"
         self.targets_path = self.base_dir / "profile" / "targets.md"
         self.applications_dir = self.base_dir / "applications"
+        self.history_dir = self.base_dir / "applications_history"
         self.upskill_dir = self.base_dir / "upskill"
         self.skills_dir = self.base_dir / ".agents" / "skills"
         self.pm_refs_dir = self.skills_dir / "senior-pm-job-search" / "references"
@@ -1547,7 +1549,7 @@ Best regards,
         self.update_tracker_status(
             company=company,
             role=role,
-            new_status="applying",
+            new_status="applied",
             notes=note_text,
             follow_up_date=(datetime.now() + timedelta(days=5)).strftime("%Y-%m-%d"),
             link=job_url,
@@ -1555,7 +1557,7 @@ Best regards,
             sponsorship=fit_data["sponsorship"],
             score=str(fit_data["score"]),
         )
-        self.append_application_log(company, role, "variant made", f"Saved {docx_filename}; {note_text}")
+        self.append_application_log(company, role, "applied", f"Saved {docx_filename}; {note_text}")
 
         # 9b. Persist pack metadata (including salary_benchmark) so Tailored Packs tab always displays it
         meta_payload = {
@@ -1573,6 +1575,9 @@ Best regards,
             "updated_at": datetime.now().isoformat(timespec="seconds"),
         }
         write_text(f"applications/{slug}/meta.json", json.dumps(meta_payload, indent=2))
+
+        # 9c. Keep 10 most recent in active Tailored Packs & Kanban Tracker; archive older to applications_history/
+        self.sync_and_archive_packs(limit=10)
 
         return {
             "slug": slug,
@@ -2926,6 +2931,138 @@ Target total compensation equivalent to USD 100,000–200,000 globally (or compe
             return {"ok": False, "error": f"Unsupported CV format '{ext}'. Use .md, .txt, .docx, or .pdf."}
 
         return {"ok": True, "message": note, "master_cv": self.get_master_cv_info()}
+
+    # --- 10-Recent Sync & History Archival ---
+
+    def _pack_sort_key(self, pack_dir: Path) -> str:
+        meta_p = pack_dir / "meta.json"
+        if meta_p.exists():
+            try:
+                m = json.loads(meta_p.read_text(encoding="utf-8"))
+                if m.get("updated_at"):
+                    return str(m["updated_at"])
+            except Exception:
+                pass
+        return datetime.fromtimestamp(pack_dir.stat().st_mtime).isoformat()
+
+    def _extract_pack_identity(self, pack_dir: Path) -> dict:
+        meta = {}
+        meta_p = pack_dir / "meta.json"
+        if meta_p.exists():
+            try:
+                meta = json.loads(meta_p.read_text(encoding="utf-8"))
+            except Exception:
+                meta = {}
+        company = meta.get("company") or ""
+        role = meta.get("role") or ""
+        location = meta.get("location") or "Bengaluru"
+        score = meta.get("score")
+        if (not company or not role) and (pack_dir / "jd.md").exists():
+            jd_head = (pack_dir / "jd.md").read_text(encoding="utf-8")[:1500]
+            tm = re.search(r"^#\s+(.+?)\s+[–-]\s+(.+)$", jd_head, re.MULTILINE)
+            if tm:
+                company = company or tm.group(1).strip()
+                role = role or tm.group(2).strip()
+            lm = re.search(r"\*\*Location:\*\*\s*(.+)", jd_head)
+            if lm:
+                location = lm.group(1).strip()
+        if score is None and (pack_dir / "fit.md").exists():
+            fit_head = (pack_dir / "fit.md").read_text(encoding="utf-8")[:600]
+            sm = re.search(r"Score:\s*([0-9.]+)\s*/\s*10", fit_head)
+            if sm:
+                score = sm.group(1)
+        return {
+            "slug": pack_dir.name,
+            "company": company or pack_dir.name.replace("-", " ").title(),
+            "role": role or "Senior Product Manager",
+            "location": location,
+            "score": str(score or "8.0"),
+            "job_url": meta.get("job_url") or "",
+            "salary_benchmark": meta.get("salary_benchmark"),
+            "updated_at": meta.get("updated_at") or datetime.fromtimestamp(pack_dir.stat().st_mtime).strftime("%Y-%m-%d"),
+        }
+
+    def sync_and_archive_packs(self, limit: int = 10) -> dict:
+        """Keeps the `limit` most recent packs in applications/ & tracker.csv; moves older ones to applications_history/."""
+        if not self.applications_dir.exists():
+            return {"active": 0, "archived": 0}
+        self.history_dir.mkdir(parents=True, exist_ok=True)
+
+        pack_dirs = [d for d in self.applications_dir.iterdir() if d.is_dir()]
+        pack_dirs.sort(key=self._pack_sort_key, reverse=True)
+
+        active_dirs = pack_dirs[:limit]
+        to_archive = pack_dirs[limit:]
+
+        tracker_rows = self.get_tracker()
+        archived_count = 0
+
+        for old_dir in to_archive:
+            ident = self._extract_pack_identity(old_dir)
+            dest_dir = self.history_dir / old_dir.name
+            if dest_dir.exists():
+                dest_dir = self.history_dir / f"{old_dir.name}-{int(time.time())}"
+            # Find matching tracker row to preserve status/notes inside archive
+            matched_row = None
+            for r in tracker_rows:
+                if (
+                    r.get("company", "").strip().lower() == ident["company"].strip().lower()
+                    and r.get("role", "").strip().lower() == ident["role"].strip().lower()
+                ) or old_dir.name.startswith(re.sub(r"[^a-z0-9]+", "-", r.get("company", "").lower()).strip("-")[:12] or "___"):
+                    if matched_row is None:
+                        matched_row = r
+            try:
+                shutil.move(str(old_dir), str(dest_dir))
+                if matched_row:
+                    (dest_dir / "tracker_meta.json").write_text(json.dumps(matched_row, indent=2), encoding="utf-8")
+                archived_count += 1
+            except Exception:
+                pass
+
+        # Rebuild active tracker.csv synced to active_dirs (10 recent)
+        active_rows = []
+        used_indices = set()
+        for pdir in active_dirs:
+            ident = self._extract_pack_identity(pdir)
+            match_idx = None
+            for idx, r in enumerate(tracker_rows):
+                if idx in used_indices:
+                    continue
+                rc = r.get("company", "").strip().lower()
+                rr = r.get("role", "").strip().lower()
+                if rc == ident["company"].strip().lower() and rr == ident["role"].strip().lower():
+                    match_idx = idx
+                    break
+            if match_idx is None:
+                # Fallback fuzzy match on slug prefix
+                c_slug = re.sub(r"[^a-z0-9]+", "-", ident["company"].lower()).strip("-")[:10]
+                for idx, r in enumerate(tracker_rows):
+                    if idx in used_indices:
+                        continue
+                    rc_slug = re.sub(r"[^a-z0-9]+", "-", r.get("company", "").lower()).strip("-")[:10]
+                    if c_slug and rc_slug and c_slug == rc_slug:
+                        match_idx = idx
+                        break
+            if match_idx is not None:
+                used_indices.add(match_idx)
+                active_rows.append(tracker_rows[match_idx])
+            else:
+                active_rows.append({
+                    "company": ident["company"],
+                    "role": ident["role"],
+                    "link": ident["job_url"],
+                    "location": ident["location"],
+                    "sponsorship": "UNVERIFIED",
+                    "score": ident["score"],
+                    "status": "applied",
+                    "applied_date": ident["updated_at"][:10],
+                    "contact": "",
+                    "follow_up_date": "",
+                    "notes": "Synced from Tailored Pack",
+                })
+
+        self.save_tracker(active_rows)
+        return {"active": len(active_dirs), "archived": archived_count}
 
     # --- Target Companies Watchlist (replaces stale shortlist.md links) ---
 

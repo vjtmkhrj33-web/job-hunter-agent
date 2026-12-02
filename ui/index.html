@@ -62,10 +62,6 @@
         <button onclick="switchTab('discovery'); triggerLiveScrape();" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-3 py-2 rounded-lg transition shadow-sm">
           ⚡ Scrape Live Portals
         </button>
-
-        <a href="/download/profile/master_cv.docx" class="hidden lg:flex items-center space-x-1 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium px-3 py-2 rounded-lg transition">
-          <span>📄 Master CV</span>
-        </a>
       </div>
     </div>
 
@@ -95,9 +91,6 @@
         </button>
         <button onclick="switchTab('interview')" class="nav-tab px-3 py-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800/60 whitespace-nowrap" data-tab="interview">
           🎙️ Interview Prep
-        </button>
-        <button onclick="switchTab('integrations')" class="nav-tab px-3 py-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800/60 whitespace-nowrap" data-tab="integrations">
-          ⚙️ Integrations
         </button>
       </nav>
     </div>
@@ -493,12 +486,17 @@
     <section id="tab-applications" class="tab-content space-y-6">
       <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 class="text-lg font-bold text-slate-900">Tailored Application Packs</h2>
-          <p class="text-xs text-slate-500 mt-1">Named <code>CV_&lt;Company&gt;_&lt;Role&gt;_&lt;YYYY-MM-DD&gt;.docx</code> + Fit Screen + Cover Note + Outreach Links + 10 STAR Answers + Pre-Submit Audit.</p>
+          <h2 class="text-lg font-bold text-slate-900">Tailored Application Packs (10 Most Recent)</h2>
+          <p class="text-xs text-slate-500 mt-1">Synced with Kanban Tracker. Older packs are automatically archived to local <code>applications_history/</code>.</p>
         </div>
-        <button onclick="openFitModal()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
-          + Generate New Pack
-        </button>
+        <div class="flex items-center gap-2">
+          <button onclick="switchTab('history')" class="bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-semibold px-3 py-2 rounded-lg transition">
+            📜 History (Archived Packs)
+          </button>
+          <button onclick="openFitModal()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
+            + Generate New Pack
+          </button>
+        </div>
       </div>
 
       <div id="applications-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
@@ -509,11 +507,14 @@
       <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h2 class="text-lg font-bold text-slate-900">Application Pipeline (Synced with tracker.csv &amp; applications-log.md)</h2>
-            <p class="text-xs text-slate-500 mt-1">Track stage changes, add manual roles, and generate grounded Day-5 follow-ups.</p>
+            <h2 class="text-lg font-bold text-slate-900">Application Pipeline (10 Most Recent • Synced with Tailored Packs)</h2>
+            <p class="text-xs text-slate-500 mt-1">Auto-marked <strong>Applied</strong> when a pack is generated. Older packs move to History.</p>
           </div>
-          <div class="text-xs text-slate-500 font-medium">
-            Source: <code class="bg-slate-100 text-slate-800 px-2 py-0.5 rounded">tracker.csv</code>
+          <div class="flex items-center gap-2 text-xs text-slate-500 font-medium">
+            <button onclick="switchTab('history')" class="bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-semibold px-3 py-1.5 rounded-lg transition">
+              📜 History (Archived)
+            </button>
+            <span>Source: <code class="bg-slate-100 text-slate-800 px-2 py-0.5 rounded">tracker.csv</code></span>
           </div>
         </div>
 
@@ -872,51 +873,7 @@
 
     </section>
 
-    <!-- TAB 8: INTEGRATIONS & CLOUD APIS -->
-    <section id="tab-integrations" class="tab-content space-y-6">
-      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-        <h2 class="text-lg font-bold text-slate-900">Portal Crawlers &amp; Personal Integrations</h2>
-        <p class="text-xs text-slate-500 mt-1">Public unauthenticated portals run out of the box on Render &amp; Localhost. Optional IMAP/iCal sync stays under your credentials.</p>
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
-          <div>
-            <div class="flex items-center justify-between pb-2 border-b border-slate-100">
-              <span class="font-bold text-slate-900 text-sm">📧 Gmail Interview &amp; Response Monitor</span>
-              <span id="gmail-status-badge" class="bg-blue-100 text-blue-800 text-[10px] px-2 py-0.5 rounded-full font-bold">IMAP Ready</span>
-            </div>
-            <div class="mt-3 space-y-2 text-xs">
-              <input id="cfg-gmail-email" type="email" value="vjtmkhrj33@gmail.com" class="w-full border border-slate-300 rounded px-2.5 py-1.5">
-              <input id="cfg-gmail-pwd" type="password" placeholder="16-char Google App Password" class="w-full border border-slate-300 rounded px-2.5 py-1.5">
-            </div>
-          </div>
-          <div class="pt-3 border-t border-slate-100 flex items-center justify-between">
-            <button onclick="testGmailConnection()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3 py-1.5 rounded">🧪 Test</button>
-            <button onclick="saveAndScanGmail()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-3 py-1.5 rounded">💾 Save &amp; Scan</button>
-          </div>
-        </div>
-
-        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
-          <div>
-            <div class="flex items-center justify-between pb-2 border-b border-slate-100">
-              <span class="font-bold text-slate-900 text-sm">📅 Google Calendar Sync &amp; Drive Mirror</span>
-              <span class="bg-blue-100 text-blue-800 text-[10px] px-2 py-0.5 rounded-full font-bold">Optional</span>
-            </div>
-            <div class="mt-3 space-y-2 text-xs">
-              <input id="cfg-cal-url" type="text" placeholder="Secret iCal feed URL (.ics)" class="w-full border border-slate-300 rounded px-2.5 py-1.5">
-              <input id="cfg-drive-mirror" type="text" placeholder="Optional Local Google Drive Mirror Path" class="w-full border border-slate-300 rounded px-2.5 py-1.5">
-            </div>
-          </div>
-          <div class="pt-3 border-t border-slate-100 flex items-center justify-between">
-            <button onclick="testCalendarSync()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3 py-1.5 rounded">🔄 Check Calendar</button>
-            <button onclick="saveDriveConfig()" class="bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-3 py-1.5 rounded">💾 Save Paths</button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 10: PROFILE & MASTER CV -->
+    <!-- TAB 10: PROFILE, MASTER CV & INTEGRATIONS -->
     <section id="tab-profile" class="tab-content space-y-6">
       <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -1012,6 +969,65 @@
           </div>
         </div>
       </div>
+
+      <!-- Integrated Gmail & Calendar / Drive Settings inside Profile -->
+      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+        <div class="border-b border-slate-100 pb-2">
+          <h3 class="font-bold text-slate-900 text-sm">⚙️ Personal Integrations (Gmail, Calendar &amp; Drive Mirror)</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Optional IMAP/iCal sync &amp; local Drive mirror path under your credentials.</p>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 flex flex-col justify-between space-y-4">
+            <div>
+              <div class="flex items-center justify-between pb-2 border-b border-slate-200">
+                <span class="font-bold text-slate-900 text-xs">📧 Gmail Interview &amp; Response Monitor</span>
+                <span id="gmail-status-badge" class="bg-blue-100 text-blue-800 text-[10px] px-2 py-0.5 rounded-full font-bold">IMAP Ready</span>
+              </div>
+              <div class="mt-3 space-y-2 text-xs">
+                <input id="cfg-gmail-email" type="email" value="vjtmkhrj33@gmail.com" class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5">
+                <input id="cfg-gmail-pwd" type="password" placeholder="16-char Google App Password" class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5">
+              </div>
+            </div>
+            <div class="pt-2 border-t border-slate-200 flex items-center justify-between">
+              <button onclick="testGmailConnection()" class="bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-semibold px-3 py-1.5 rounded">🧪 Test</button>
+              <button onclick="saveAndScanGmail()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-3 py-1.5 rounded">💾 Save &amp; Scan</button>
+            </div>
+          </div>
+
+          <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 flex flex-col justify-between space-y-4">
+            <div>
+              <div class="flex items-center justify-between pb-2 border-b border-slate-200">
+                <span class="font-bold text-slate-900 text-xs">📅 Google Calendar Sync &amp; Drive Mirror</span>
+                <span class="bg-blue-100 text-blue-800 text-[10px] px-2 py-0.5 rounded-full font-bold">Optional</span>
+              </div>
+              <div class="mt-3 space-y-2 text-xs">
+                <input id="cfg-cal-url" type="text" placeholder="Secret iCal feed URL (.ics)" class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5">
+                <input id="cfg-drive-mirror" type="text" placeholder="Optional Local Google Drive Mirror Path" class="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5">
+              </div>
+            </div>
+            <div class="pt-2 border-t border-slate-200 flex items-center justify-between">
+              <button onclick="testCalendarSync()" class="bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-semibold px-3 py-1.5 rounded">🔄 Check Calendar</button>
+              <button onclick="saveDriveConfig()" class="bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-3 py-1.5 rounded">💾 Save Paths</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HISTORY VIEW: ARCHIVED APPLICATION PACKS -->
+    <section id="tab-history" class="tab-content space-y-6">
+      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">📜 Application Pack History (Archived)</h2>
+          <p class="text-xs text-slate-500 mt-1">Maps every archived pack stored in local folder <code>applications_history/</code> beyond your 10 active packs.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="switchTab('applications')" class="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-lg border border-slate-300">← Back to Tailored Packs</button>
+          <button onclick="switchTab('tracker')" class="bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-3 py-2 rounded-lg">📋 Kanban Tracker</button>
+        </div>
+      </div>
+
+      <div id="history-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
     </section>
 
   </main>
@@ -1128,8 +1144,8 @@
       if (tabId === 'tracker') loadTracker();
       if (tabId === 'skills') loadSkillsBrain();
       if (tabId === 'interview') { loadScreeningQuestions(); loadPrepBrief(); }
-      if (tabId === 'integrations') loadIntegrationsConfig();
-      if (tabId === 'profile') loadProfile();
+      if (tabId === 'profile') { loadProfile(); loadIntegrationsConfig(); }
+      if (tabId === 'history') loadHistoryPacks();
     }
 
     window.__allSeenJobs = [];
@@ -1181,6 +1197,60 @@
     }
     function closePreviewModal() {
       document.getElementById('preview-modal').classList.add('hidden');
+    }
+
+    async function previewHistoryFile(slug, name) {
+      const res = await fetch(`/api/applications/history/file?slug=${encodeURIComponent(slug)}&name=${encodeURIComponent(name)}`);
+      const data = await res.json();
+      document.getElementById('preview-modal-title').innerText = `history / ${slug} / ${name}`;
+      document.getElementById('preview-modal-body').innerText = data.ok ? data.content : 'File not found.';
+      document.getElementById('preview-modal').classList.remove('hidden');
+    }
+
+    async function loadHistoryPacks() {
+      const res = await fetch('/api/applications/history');
+      const apps = await res.json();
+      const grid = document.getElementById('history-grid');
+      if (!apps.length) {
+        grid.innerHTML = '<div class="col-span-2 text-center py-10 text-slate-400 text-xs">No archived packs yet. Once you have more than 10 tailored packs, older packs move here automatically.</div>';
+        return;
+      }
+      grid.innerHTML = apps.map(a => {
+        const sb = a.salary_benchmark;
+        const salHtml = sb ? `
+          <div class="p-2 bg-emerald-50/80 border border-emerald-200 rounded-lg text-[11px] flex flex-wrap items-center justify-between gap-1.5">
+            <div>
+              <span class="font-bold text-emerald-900">💰 ${esc(sb.avg_display)}</span>
+              <span class="text-slate-600">(${esc(sb.range_display)})</span>
+            </div>
+          </div>
+        ` : '';
+        return `
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+          <div class="flex items-start justify-between gap-2 pb-2 border-b border-slate-100">
+            <div>
+              <h3 class="font-bold text-slate-900 text-sm">${esc(a.company || a.slug.replace(/-/g, ' '))}${a.role ? ` — <span class="font-medium text-slate-700">${esc(a.role)}</span>` : ''}</h3>
+              <p class="text-[11px] text-slate-500">${esc(a.location || 'Bengaluru')}${a.applied_date ? ` • Applied: ${esc(a.applied_date)}` : ''}</p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              ${a.score ? `<span class="bg-blue-100 text-blue-800 text-[10px] px-2 py-0.5 rounded-full font-bold">★ ${esc(a.score)}/10</span>` : ''}
+              <span class="bg-slate-200 text-slate-700 text-[10px] px-2 py-0.5 rounded-full font-bold uppercase">${esc(a.status || 'archived')}</span>
+            </div>
+          </div>
+          ${salHtml}
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <button onclick="previewHistoryFile('${esc(a.slug)}', 'fit.md')" class="text-left bg-slate-50 hover:bg-blue-50 border border-slate-200 p-2 rounded text-slate-700 font-medium">📊 Fit &amp; Gap Screen</button>
+            <button onclick="previewHistoryFile('${esc(a.slug)}', 'resume.md')" class="text-left bg-slate-50 hover:bg-blue-50 border border-slate-200 p-2 rounded text-slate-700 font-medium">📄 Tailored CV (.md)</button>
+            <button onclick="previewHistoryFile('${esc(a.slug)}', 'cover_note.md')" class="text-left bg-slate-50 hover:bg-blue-50 border border-slate-200 p-2 rounded text-slate-700 font-medium">✉️ Cover Note</button>
+            <button onclick="previewHistoryFile('${esc(a.slug)}', 'outreach.md')" class="text-left bg-slate-50 hover:bg-blue-50 border border-slate-200 p-2 rounded text-slate-700 font-medium">🤝 Outreach &amp; Links</button>
+          </div>
+          <div class="pt-2 flex items-center justify-between border-t border-slate-100 text-xs">
+            ${a.docx ? `<a href="/download/applications_history/${esc(a.slug)}/${esc(a.docx)}" class="bg-blue-600 hover:bg-blue-500 text-white font-semibold px-3 py-1.5 rounded-lg shadow-sm">📥 ${esc(a.docx)}</a>` : '<span class="text-slate-400">No DOCX</span>'}
+            <span class="text-[10px] font-mono text-slate-400">applications_history/${esc(a.slug)}</span>
+          </div>
+        </div>
+      `;
+      }).join('');
     }
 
     async function previewAppFile(slug, name) {

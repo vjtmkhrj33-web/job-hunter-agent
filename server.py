@@ -155,6 +155,19 @@ class JobAgentHTTPHandler(SimpleHTTPRequestHandler):
                 self.send_json({"ok": target.is_file(), "filename": name, "content": content})
             except Exception:
                 self.send_json({"ok": False, "error": "Invalid file path"})
+        elif path == "/api/applications/history/file":
+            query = parse_qs(parsed.query)
+            slug = query.get("slug", [""])[0].strip("/")
+            name = query.get("name", [""])[0].strip("/")
+            target = (engine.history_dir / slug / name).resolve()
+            try:
+                target.relative_to(engine.history_dir.resolve())
+                content = target.read_text(encoding="utf-8") if target.is_file() else ""
+                self.send_json({"ok": target.is_file(), "filename": name, "content": content})
+            except Exception:
+                self.send_json({"ok": False, "error": "Invalid file path"})
+        elif path == "/api/applications/history":
+            self.send_json(self.get_applications_list(base_dir=engine.history_dir, url_prefix="/download/applications_history"))
         elif path.startswith("/api/applications"):
             self.send_json(self.get_applications_list())
         else:
@@ -407,10 +420,11 @@ class JobAgentHTTPHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(json.dumps(data, indent=2).encode("utf-8"))
 
-    def get_applications_list(self):
+    def get_applications_list(self, base_dir=None, url_prefix="/download/applications"):
         apps = []
-        if engine.applications_dir.exists():
-            for d in sorted(engine.applications_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+        target_dir = base_dir or engine.applications_dir
+        if target_dir.exists():
+            for d in sorted(target_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
                 if d.is_dir():
                     files = [f.name for f in d.iterdir()]
                     docx_files = sorted([f for f in files if f.endswith(".docx")], reverse=True)
@@ -421,11 +435,18 @@ class JobAgentHTTPHandler(SimpleHTTPRequestHandler):
                             meta = json.loads(meta_path.read_text(encoding="utf-8"))
                         except Exception:
                             meta = {}
+                    tracker_meta = {}
+                    tm_path = d / "tracker_meta.json"
+                    if tm_path.exists():
+                        try:
+                            tracker_meta = json.loads(tm_path.read_text(encoding="utf-8"))
+                        except Exception:
+                            tracker_meta = {}
 
-                    company = meta.get("company") or ""
-                    role = meta.get("role") or ""
-                    location = meta.get("location") or "Bengaluru"
-                    score = meta.get("score")
+                    company = meta.get("company") or tracker_meta.get("company") or ""
+                    role = meta.get("role") or tracker_meta.get("role") or ""
+                    location = meta.get("location") or tracker_meta.get("location") or "Bengaluru"
+                    score = meta.get("score") or tracker_meta.get("score")
                     sb = meta.get("salary_benchmark")
 
                     # Backfill company/role/location/salary for legacy packs without meta.json
@@ -458,7 +479,10 @@ class JobAgentHTTPHandler(SimpleHTTPRequestHandler):
                         "role": role,
                         "location": location,
                         "score": score,
+                        "status": tracker_meta.get("status") or "applied",
+                        "applied_date": tracker_meta.get("applied_date") or "",
                         "salary_benchmark": sb,
+                        "url_prefix": url_prefix,
                         "files": files,
                         "docx": docx_files[0] if docx_files else None,
                         "has_resume": "resume.md" in files,
@@ -795,6 +819,7 @@ def sync_master_cv_artifacts():
 
 def run_server(port=8080):
     sync_master_cv_artifacts()
+    engine.sync_and_archive_packs(limit=10)
     server_address = ("", port)
     httpd = HTTPServer(server_address, JobAgentHTTPHandler)
     print("======================================================")
