@@ -62,6 +62,10 @@
         <button onclick="switchTab('discovery'); triggerLiveScrape();" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-3 py-2 rounded-lg transition shadow-sm">
           ⚡ Scrape Live Portals
         </button>
+
+        <button onclick="downloadBackupZip()" title="Download local backup (.zip) of all packs, history, tracker &amp; profile" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold px-3 py-2 rounded-lg transition shadow-sm">
+          💾 Backup
+        </button>
       </div>
     </div>
 
@@ -1965,7 +1969,10 @@
         const data = await res.json();
         closeFitModal();
         const salTxt = data.salary_benchmark ? `\nEst. Salary: ${data.salary_benchmark.avg_display} (${data.salary_benchmark.range_display})` : '';
+        window.__hasUnsavedRenderChanges = true;
         alert(`Application pack generated!\n\nDOCX: ${data.docx_filename}\nRank Rubric: ${data.fit_data.rank_score}/100 (${data.fit_data.rank_verdict})\nReadiness: ${data.quality_check.score}/100 (${data.quality_check.verdict})${salTxt}\nLogged to tracker.csv & applications-log.md.`);
+        loadTracker();
+        loadDashboard();
         switchTab('applications');
       } catch (err) {
         alert('Error generating application pack.');
@@ -2670,6 +2677,20 @@
       document.getElementById('preview-modal-body').innerText = data.ok ? data.content : 'Master CV markdown not found.';
       document.getElementById('preview-modal').classList.remove('hidden');
     }
+
+    window.__hasUnsavedRenderChanges = false;
+
+    function downloadBackupZip() {
+      window.__hasUnsavedRenderChanges = false;
+      window.location.href = '/api/backup/export';
+    }
+
+    window.addEventListener('beforeunload', (e) => {
+      if (location.hostname.includes('onrender.com') && window.__hasUnsavedRenderChanges) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
 
     window.onload = () => {
       loadDashboard();

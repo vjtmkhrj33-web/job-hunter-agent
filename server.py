@@ -1,8 +1,10 @@
 import os
 import re
+import io
 import sys
 import json
 import base64
+import zipfile
 import threading
 import time
 from pathlib import Path
@@ -168,6 +170,27 @@ class JobAgentHTTPHandler(SimpleHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "Invalid file path"})
         elif path == "/api/applications/history":
             self.send_json(self.get_applications_list(base_dir=engine.history_dir, url_prefix="/download/applications_history"))
+        elif path == "/api/backup/export":
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                for rel in ("tracker.csv",):
+                    fp = BASE_DIR / rel
+                    if fp.is_file():
+                        zf.write(fp, rel)
+                for folder in ("applications", "applications_history", "profile"):
+                    fdir = BASE_DIR / folder
+                    if fdir.exists():
+                        for item in fdir.rglob("*"):
+                            if item.is_file() and "__pycache__" not in item.parts:
+                                zf.write(item, str(item.relative_to(BASE_DIR)))
+            payload = buf.getvalue()
+            fname = f"job-agent-backup-{time.strftime('%Y%m%d-%H%M%S')}.zip"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
         elif path.startswith("/api/applications"):
             self.send_json(self.get_applications_list())
         else:
