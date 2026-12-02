@@ -1365,6 +1365,8 @@ def search_fresh_24h(
                     title_low = (job.get("title") or "").lower()
                     if not any(k in title_low for k in ("product", "payments", "acquiring", "fintech", "settlement")):
                         continue
+                    if any(av in title_low for av in ("associate product", "associate pm", "apm ", "product manager ii", "pm ii", "pm 2", "intern", "junior", "growth product", "growth pm", "marketing")):
+                        continue
                     if not matches_location(job.get("location") or "", location):
                         continue
                     if not is_within_days(job.get("date") or job.get("posted_date"), 1):

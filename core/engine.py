@@ -351,9 +351,23 @@ class JobAgentEngine:
         # Gates
         gates = self._run_eligibility_and_language_gates(text_lower, location)
 
-        # Level Discipline (senior-pm-job-search SKILL.md Rule 7: Visa I6 Senior PM; Director+ = Stretch)
-        is_stretch = any(t in role_lower for t in ["director", "vp ", "vice president", "head of product", "group product manager", "gpm"])
-        is_too_junior = any(t in role_lower for t in ["associate product manager", "apm ", "intern", "junior product"])
+        # Level Discipline & What to Avoid (Visa I6 Senior PM home base)
+        is_stretch = any(t in role_lower for t in [
+            "staff", "principal", "lead product", "director", "vp ", "vice president",
+            "head of product", "group product manager", "gpm", "manager of pm",
+        ])
+        is_too_junior = any(t in role_lower for t in [
+            "associate product manager", "associate pm", "apm ", "intern",
+            "junior product", "product manager ii", "pm ii", "pm 2", "pm2",
+        ])
+        is_pure_growth_marketing = any(t in text_lower for t in [
+            "growth pm", "growth product manager", "performance marketing",
+            "martech", "user acquisition", "seo", "paid acquisition",
+        ])
+        is_consumer_domain = any(t in text_lower for t in [
+            "consumer lending", "personal loan", "upi consumer", "mutual fund",
+            "wealth management", "digital gold", "insurance policy", "retail lending",
+        ])
 
         # Weighted keywords matching candidate-facts & canonical master CV
         domain_keywords = [
@@ -370,10 +384,17 @@ class JobAgentEngine:
         seniority_score = 9.5
         if is_too_junior:
             seniority_score = 3.5
+        elif is_pure_growth_marketing:
+            seniority_score = 4.5
         elif is_stretch:
-            seniority_score = 7.8  # flagged as Stretch Application per search-profile.md
-        elif any(term in role_lower for term in ["senior product", "principal product", "staff product", "lead product", "product manager"]):
+            seniority_score = 7.8  # flagged as Stretch Application per targets.md
+        elif any(term in role_lower for term in ["senior product", "senior technical product", "sr. pm", "sr pm", "senior pm"]):
             seniority_score = 9.8
+        elif "product manager" in role_lower or "product owner" in role_lower:
+            seniority_score = 8.4  # plain "Product Manager" without Senior/Staff — check scope
+
+        if is_consumer_domain and len(matched_domain) < 3:
+            domain_score = max(3.8, domain_score - 2.2)
 
         tech_keywords = [
             "api", "kafka", "rest", "architecture", "microservice", "ai", "llm", "agentic",
@@ -430,12 +451,42 @@ class JobAgentEngine:
             verdict = "ELIGIBILITY VETO"
         elif gates["language_gate"] == "FAIL":
             verdict = "LANGUAGE VETO"
+        elif is_too_junior:
+            verdict = "SKIP (LEVEL MISMATCH)"
+        elif is_pure_growth_marketing:
+            verdict = "SKIP (GROWTH/MARKETING)"
         elif total_score >= 7.0:
             verdict = "STRETCH APPLY" if is_stretch else "APPLY"
         elif total_score >= 6.0:
             verdict = "APPLY WITH REFERRAL"
         else:
             verdict = "SKIP"
+
+        # Role tier & company level mapping
+        if is_too_junior or is_pure_growth_marketing:
+            role_tier = "Avoid / Mismatch"
+        elif is_stretch:
+            role_tier = "Stretch Role"
+        elif any(k in text_lower for k in ("data platform", "data ingestion", "compliance", "regulatory", "kyc", "aml", "ai for payments", "ai productivity")):
+            role_tier = "Adjacent Role"
+        else:
+            role_tier = "Core Target"
+
+        comp_low = (company or "").lower()
+        if "amazon" in comp_low:
+            company_level_hint = "Amazon: Target Sr. PM-Technical (L6); L5 is a step down."
+        elif "google" in comp_low:
+            company_level_hint = "Google: L5 Senior PM is realistic target; Staff is a stretch."
+        elif "meta" in comp_low or "facebook" in comp_low:
+            company_level_hint = "Meta: E5 Senior PM is realistic target; Staff is a stretch."
+        elif "microsoft" in comp_low:
+            company_level_hint = "Microsoft: Target Senior PM, or Principal PM for platform scope."
+        elif any(c in comp_low for c in ("paypal", "stripe", "adyen", "razorpay")):
+            company_level_hint = f"{company}: Target Senior PM or Staff PM (payments/acquiring/platform)."
+        elif any(c in comp_low for c in ("visa", "mastercard", "american express", "amex")):
+            company_level_hint = f"{company}: Senior or Staff PM in processing/acquiring/tokenization (insider edge)."
+        else:
+            company_level_hint = "Target Senior PM (Visa I6 equivalent); Staff/Principal/Lead as selective stretch."
 
         # Grounded proof points (aligned with canonical Master CV & candidate-facts.md)
         proof_points = [
@@ -475,9 +526,13 @@ class JobAgentEngine:
                 match_table.append({"requirement": gap_msg.split(":")[0], "evidence": "Missing / Adjacent in candidate-facts.md", "strength": "Missing"})
                 gap_questions.append(q_msg)
 
+        if is_too_junior:
+            red_flags.append("Level Mismatch (Avoid): Associate PM / PM II is below Senior PM (Visa I6) standing.")
+        if is_pure_growth_marketing:
+            red_flags.append("Domain Mismatch (Avoid): Pure growth or marketing-led PM role.")
         if is_stretch:
-            red_flags.append("Stretch Level Alert: JD targets Director/GPM/Lead; Avijit's Visa standing is I6 PM (Senior PM home base). Treat as Stretch Application.")
-            gap_questions.append("This role is Director/Lead level (Stretch Application). Confirm you want to proceed with executive positioning?")
+            red_flags.append("Stretch Level Alert: JD targets Staff/Principal/Lead/Group PM/Director; Avijit's Visa standing is I6 Senior PM (no formal direct reports at Visa). Treat as selective stretch.")
+            gap_questions.append("This role is Staff/Director/Lead level (Stretch Application). Confirm you want to proceed with executive/IC-platform positioning?")
 
         if gates["eligibility_gate"] == "FLAG":
             gaps.append(f"Visa Sponsorship UNVERIFIED for {location or 'international hub'}: confirm relocation support early.")
@@ -494,6 +549,8 @@ class JobAgentEngine:
             "rank_verdict": rank_verdict,
             "verdict": verdict,
             "is_stretch": is_stretch,
+            "role_tier": role_tier,
+            "company_level_hint": company_level_hint,
             "sponsorship": sponsorship,
             "gates": gates,
             "guard_verdict": guard_findings.get("verdict", "posting_guard: clean"),
@@ -2327,9 +2384,11 @@ Target total compensation equivalent to USD 100,000–200,000 globally (or compe
             canon_u = re.sub(r"[?&]utm_[^=]+=[^&]+", "", u).rstrip("?&/")
             if canon_u in seen_urls:
                 continue
-            # Pre-filter strictly to relevant PM/Product/Payment roles
+        # Pre-filter strictly to relevant Senior/Staff/Principal/Lead PM/Payments roles (exclude Avoid titles)
             tl = t.lower()
             if not any(k in tl for k in ["product", "payments", "acquiring", "fintech", "settlement", "program manager"]):
+                continue
+            if any(av in tl for av in ["associate product", "associate pm", "apm ", "product manager ii", "pm ii", "pm 2", "intern", "junior", "growth product", "growth pm", "marketing"]):
                 continue
             seen_urls.add(canon_u)
             pool.append(h)
