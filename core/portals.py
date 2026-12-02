@@ -10,7 +10,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -1220,31 +1220,118 @@ def _search_icims(query: str, location: str = "India") -> list[dict]:
     return jobs
 
 
+def countries_for_location(location: str) -> list[str] | None:
+    ll = (location or "").lower()
+    if any(k in ll for k in ("india", "bengaluru", "bangalore", "mumbai", "hyderabad", "pune", "delhi")):
+        return ["IN"]
+    if any(k in ll for k in ("dubai", "uae", "united arab emirates", "abu dhabi")):
+        return ["AE"]
+    if any(k in ll for k in ("london", "uk", "united kingdom")):
+        return ["GB"]
+    if "singapore" in ll:
+        return ["SG"]
+    if any(k in ll for k in ("united states", "usa", "us -", "new york", "san francisco")):
+        return ["US"]
+    return None
+
+
+def matches_location(job_loc: str, target_location: str) -> bool:
+    """Checks whether a scraped job location is compatible with the user's selected target location."""
+    target = (target_location or "").strip().lower()
+    if not target or target in ("all", "any"):
+        return True
+    jl = (job_loc or "").strip().lower()
+    if not jl:
+        return True  # Allow missing location string so portals without location aren't silently dropped
+
+    # Explicit region groups
+    india_markers = ("india", "bengaluru", "bangalore", "karnataka", "mumbai", "hyderabad", "pune", "chennai", "gurugram", "gurgaon", "noida", "delhi", "ncr")
+    uae_markers = ("dubai", "uae", "united arab emirates", "abu dhabi")
+    uk_markers = ("london", "uk", "united kingdom", "england", "manchester", "edinburgh")
+    sg_markers = ("singapore",)
+    us_markers = ("united states", "usa", "new york", "nyc", "san francisco", "seattle", "austin", "boston", "chicago", "california", "texas", "us - remote", "us remote")
+
+    if any(k in target for k in ("bengaluru", "bangalore")):
+        # Primary Bengaluru: accept Bengaluru/Bangalore, India-wide/Remote India, reject foreign hubs
+        if any(k in jl for k in ("bengaluru", "bangalore", "karnataka")):
+            return True
+        if any(k in jl for k in (*uae_markers, *uk_markers, *sg_markers, *us_markers, "germany", "canada", "netherlands", "ireland", "europe", "australia")):
+            return False
+        return "india" in jl or "remote" in jl
+
+    if "india" in target:
+        if any(k in jl for k in india_markers):
+            return True
+        if any(k in jl for k in (*uae_markers, *uk_markers, *sg_markers, *us_markers, "germany", "canada", "netherlands", "ireland")):
+            return False
+        return "remote" in jl
+
+    if any(k in target for k in ("dubai", "uae", "united arab emirates")):
+        return any(k in jl for k in uae_markers)
+    if any(k in target for k in ("london", "united kingdom", "uk")):
+        return any(k in jl for k in uk_markers)
+    if "singapore" in target:
+        return any(k in jl for k in sg_markers)
+    if any(k in target for k in ("united states", "usa")):
+        return any(k in jl for k in us_markers)
+
+    # Generic token fallback
+    tokens = [t.strip() for t in re.split(r"[,/]+", target) if len(t.strip()) >= 3]
+    return any(t in jl for t in tokens) if tokens else True
+
+
+def is_within_days(date_str: str | None, max_days: int) -> bool:
+    """Returns True if date_str is missing/unparseable or within max_days of now (UTC)."""
+    if not max_days or max_days >= 9999 or not date_str:
+        return True
+    s = str(date_str).strip()
+    if not s:
+        return True
+    low = s.lower()
+    if any(k in low for k in ("just now", "today", "hour", "minute", "min", "hr", "1 day ago")):
+        return True
+    m_days = re.search(r"(\d+)\s+day", low)
+    if m_days:
+        return int(m_days.group(1)) <= max_days
+    if "week" in low or "month" in low:
+        return max_days >= 7 if "week" in low else max_days >= 30
+    try:
+        iso = s.replace("Z", "+00:00")
+        dt = datetime.fromisoformat(iso[:25])
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        cutoff = datetime.now(timezone.utc) - timedelta(days=max_days)
+        return dt >= cutoff
+    except Exception:
+        # Try YYYY-MM-DD prefix
+        try:
+            dt = datetime.strptime(s[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            cutoff = datetime.now(timezone.utc) - timedelta(days=max_days)
+            return dt >= cutoff
+        except Exception:
+            return True
+
+
 def search_fresh_24h(
     queries: list[str] | None = None,
     location: str = "Bangalore",
     enabled_portals: list[str] | None = None,
+    exclude_companies: list[str] | None = None,
 ) -> dict:
     """
     Master 24-hour fresh-jobs scraper. Hits Lever, Ashby, Greenhouse,
-    SmartRecruiters, Workday, Glassdoor, Workable, JazzHR/Freehire, iCIMS.
-
-    Returns:
-        {
-            "total": int,
-            "results": [ {title, company, location, url, portal, source}, ... ],
-            "portal_counts": { portal_name: count, ... },
-            "errors": [],
-        }
+    SmartRecruiters, Workday, Glassdoor, Workable, JazzHR/Freehire, iCIMS, LinkedIn.
     """
     queries = queries or _DEFAULT_QUERIES
     enabled = set(enabled_portals or [
         "lever", "ashby", "greenhouse", "smartrecruiters",
-        "workday", "glassdoor", "workable", "freehire", "icims",
+        "workday", "glassdoor", "workable", "freehire", "icims", "linkedin",
     ])
     all_jobs: list[dict] = []
     portal_counts: dict[str, int] = {}
     errors: list[str] = []
+    countries = countries_for_location(location)
+    exclude_set = {normalize_company_display(c).lower() for c in (exclude_companies or []) if c}
 
     scraper_map = {
         "lever": lambda q: _search_lever(q, location),
@@ -1255,7 +1342,7 @@ def search_fresh_24h(
         "glassdoor": lambda q: _search_glassdoor(q, location),
         "workable": lambda q: _search_workable(q, location),
         "icims": lambda q: _search_icims(q, location),
-        "freehire": lambda q: search_freehire(q, jobage_days=1, limit=20, countries=["IN"]).get("results", []),
+        "freehire": lambda q: search_freehire(q, jobage_days=1, limit=20, countries=countries).get("results", []),
         "linkedin": lambda q: search_linkedin(q, location=location, jobage_days=1).get("results", []),
     }
 
@@ -1271,6 +1358,16 @@ def search_fresh_24h(
                 for job in raw:
                     url = (job.get("url") or "").strip().rstrip("/")
                     if not url or url in seen_urls:
+                        continue
+                    comp_norm = normalize_company_display(job.get("company") or "").lower()
+                    if comp_norm and any(ex in comp_norm or comp_norm in ex for ex in exclude_set):
+                        continue
+                    title_low = (job.get("title") or "").lower()
+                    if not any(k in title_low for k in ("product", "payments", "acquiring", "fintech", "settlement")):
+                        continue
+                    if not matches_location(job.get("location") or "", location):
+                        continue
+                    if not is_within_days(job.get("date") or job.get("posted_date"), 1):
                         continue
                     seen_urls.add(url)
                     all_jobs.append(job)

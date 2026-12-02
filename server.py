@@ -1,6 +1,8 @@
 import os
+import re
 import sys
 import json
+import base64
 import threading
 import time
 from pathlib import Path
@@ -10,7 +12,7 @@ from urllib.parse import urlparse, parse_qs, unquote
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from core.engine import JobAgentEngine
 from core.integrations import IntegrationsManager
-from core import portals
+from core import portals, salary
 
 BASE_DIR = Path(__file__).resolve().parent
 engine = JobAgentEngine()
@@ -68,13 +70,19 @@ class JobAgentHTTPHandler(SimpleHTTPRequestHandler):
                 return
             if target_file.exists() and target_file.is_file():
                 self.send_response(200)
-                content_type = (
-                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                    if target_file.suffix == ".docx"
-                    else "text/plain; charset=utf-8"
-                )
+                ext = target_file.suffix.lower()
+                mime_map = {
+                    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    ".pdf": "application/pdf",
+                    ".png": "image/png",
+                    ".jpg": "image/jpeg",
+                    ".jpeg": "image/jpeg",
+                    ".webp": "image/webp",
+                }
+                content_type = mime_map.get(ext, "text/plain; charset=utf-8")
                 self.send_header("Content-Type", content_type)
-                self.send_header("Content-Disposition", f'attachment; filename="{target_file.name}"')
+                if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+                    self.send_header("Content-Disposition", f'attachment; filename="{target_file.name}"')
                 self.send_header("Content-Length", str(target_file.stat().st_size))
                 self.end_headers()
                 with open(target_file, "rb") as f:
@@ -89,7 +97,12 @@ class JobAgentHTTPHandler(SimpleHTTPRequestHandler):
         elif path == "/api/tracker":
             self.send_json(engine.get_tracker())
         elif path == "/api/shortlist":
-            self.send_json(engine.get_shortlist())
+            self.send_json(engine.get_watchlist_jobs())
+        elif path == "/api/watchlist":
+            self.send_json({
+                "companies": engine.get_watchlist_companies(),
+                "jobs": engine.get_watchlist_jobs(),
+            })
         elif path == "/api/scrape/seen":
             self.send_json({"jobs": engine.get_seen_jobs_view()})
         elif path == "/api/skills/status":
@@ -102,6 +115,11 @@ class JobAgentHTTPHandler(SimpleHTTPRequestHandler):
             self.send_json(integrations_mgr.config)
         elif path == "/api/variants":
             self.send_json(self.get_cv_variants())
+        elif path == "/api/profile":
+            self.send_json(engine.get_profile())
+        elif path == "/api/profile/master_cv":
+            content = engine.master_cv_path.read_text(encoding="utf-8") if engine.master_cv_path.exists() else ""
+            self.send_json({"ok": bool(content), "content": content, "info": engine.get_master_cv_info()})
         elif path == "/api/prep/brief":
             query = parse_qs(parsed.query)
             company = query.get("company", [""])[0]
@@ -330,7 +348,54 @@ class JobAgentHTTPHandler(SimpleHTTPRequestHandler):
             queries  = data.get("queries") or None
             location = data.get("location", "Bangalore")
             enabled  = data.get("portals") or None
-            res = portals.search_fresh_24h(queries=queries, location=location, enabled_portals=enabled)
+            res = portals.search_fresh_24h(
+                queries=queries,
+                location=location,
+                enabled_portals=enabled,
+                exclude_companies=engine.get_watchlist_companies(),
+            )
+            self.send_json(res)
+
+        elif path == "/api/watchlist/add":
+            company = (data.get("company") or "").strip()
+            companies = engine.add_watchlist_company(company)
+            self.send_json({"ok": True, "companies": companies, "jobs": engine.get_watchlist_jobs()})
+
+        elif path == "/api/watchlist/remove":
+            company = (data.get("company") or "").strip()
+            companies = engine.remove_watchlist_company(company)
+            self.send_json({"ok": True, "companies": companies, "jobs": engine.get_watchlist_jobs()})
+
+        elif path == "/api/watchlist/refresh":
+            res = engine.refresh_watchlist_jobs(integrations_mgr=integrations_mgr)
+            self.send_json(res)
+
+        elif path == "/api/profile":
+            updated = engine.save_profile(data)
+            self.send_json({"ok": True, "profile": updated})
+
+        elif path == "/api/profile/photo":
+            raw_b64 = data.get("content_base64") or ""
+            if "," in raw_b64:
+                raw_b64 = raw_b64.split(",", 1)[1]
+            try:
+                raw_bytes = base64.b64decode(raw_b64)
+            except Exception:
+                self.send_json({"ok": False, "error": "Invalid base64 image data"})
+                return
+            updated = engine.save_profile_photo(data.get("filename", "avatar.png"), raw_bytes)
+            self.send_json({"ok": True, "profile": updated})
+
+        elif path == "/api/profile/upload_cv":
+            raw_b64 = data.get("content_base64") or ""
+            if "," in raw_b64:
+                raw_b64 = raw_b64.split(",", 1)[1]
+            try:
+                raw_bytes = base64.b64decode(raw_b64)
+            except Exception:
+                self.send_json({"ok": False, "error": "Invalid base64 CV file"})
+                return
+            res = engine.save_uploaded_master_cv(data.get("filename", "master_cv.md"), raw_bytes)
             self.send_json(res)
 
         else:
@@ -349,8 +414,51 @@ class JobAgentHTTPHandler(SimpleHTTPRequestHandler):
                 if d.is_dir():
                     files = [f.name for f in d.iterdir()]
                     docx_files = sorted([f for f in files if f.endswith(".docx")], reverse=True)
+                    meta = {}
+                    meta_path = d / "meta.json"
+                    if meta_path.exists():
+                        try:
+                            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                        except Exception:
+                            meta = {}
+
+                    company = meta.get("company") or ""
+                    role = meta.get("role") or ""
+                    location = meta.get("location") or "Bengaluru"
+                    score = meta.get("score")
+                    sb = meta.get("salary_benchmark")
+
+                    # Backfill company/role/location/salary for legacy packs without meta.json
+                    if not company or not role:
+                        jd_path = d / "jd.md"
+                        if jd_path.exists():
+                            jd_head = jd_path.read_text(encoding="utf-8")[:1500]
+                            title_m = re.search(r"^#\s+(.+?)\s+[–-]\s+(.+)$", jd_head, re.MULTILINE)
+                            if title_m:
+                                company = company or title_m.group(1).strip()
+                                role = role or title_m.group(2).strip()
+                            loc_m = re.search(r"\*\*Location:\*\*\s*(.+)", jd_head)
+                            if loc_m:
+                                location = loc_m.group(1).strip()
+                    if score is None and (d / "fit.md").exists():
+                        fit_head = (d / "fit.md").read_text(encoding="utf-8")[:600]
+                        sc_m = re.search(r"Score:\s*([0-9.]+)\s*/\s*10", fit_head)
+                        if sc_m:
+                            score = sc_m.group(1)
+                    if not sb:
+                        sb = salary.estimate_market_salary(
+                            company or d.name.replace("-", " ").title(),
+                            role or "Senior Product Manager",
+                            location,
+                        )
+
                     apps.append({
                         "slug": d.name,
+                        "company": company or d.name.replace("-", " ").title(),
+                        "role": role,
+                        "location": location,
+                        "score": score,
+                        "salary_benchmark": sb,
                         "files": files,
                         "docx": docx_files[0] if docx_files else None,
                         "has_resume": "resume.md" in files,
@@ -672,27 +780,15 @@ Avijit Mukherjee
 
 
 def sync_master_cv_artifacts():
-    """Ensures master_cv.docx and the 3 CV variants stay synced with canonical profile/master_cv.md."""
+    """Ensures master_cv.docx exists without overwriting a user-uploaded Master CV."""
     try:
         profile_dir = BASE_DIR / "profile"
         master_md = profile_dir / "master_cv.md"
         master_docx = profile_dir / "master_cv.docx"
         if not master_md.exists():
             return
-        needs_sync = (not master_docx.exists()) or (master_md.stat().st_mtime > master_docx.stat().st_mtime)
-        if not needs_sync:
-            for slug in ("master_cv_payments_ai", "master_cv_leadership", "master_cv_generalist"):
-                v_docx = profile_dir / f"{slug}.docx"
-                if (not v_docx.exists()) or (master_md.stat().st_mtime > v_docx.stat().st_mtime):
-                    needs_sync = True
-                    break
-        if needs_sync:
-            if str(profile_dir) not in sys.path:
-                sys.path.insert(0, str(profile_dir))
-            import build_xyz_master_docx
-            import build_variants
-            build_xyz_master_docx.build_master_cv_docx()
-            build_variants.build_all_variants()
+        if not master_docx.exists():
+            engine.generate_docx(master_md.read_text(encoding="utf-8"), master_docx)
     except Exception as exc:
         print(f"[Warn] Could not auto-sync master CV DOCX artifacts: {exc}")
 

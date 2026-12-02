@@ -47,7 +47,11 @@ class JobAgentEngine:
         self.base_dir = BASE_DIR
         self.tracker_path = self.base_dir / "tracker.csv"
         self.shortlist_path = self.base_dir / "jobs" / "shortlist.md"
-        self.master_cv_path = self.base_dir / "profile" / "master_cv.md"
+        self.profile_dir = self.base_dir / "profile"
+        self.profile_json_path = self.profile_dir / "profile.json"
+        self.watchlist_json_path = self.profile_dir / "watchlist.json"
+        self.master_cv_path = self.profile_dir / "master_cv.md"
+        self.master_cv_docx_path = self.profile_dir / "master_cv.docx"
         self.achievements_path = self.base_dir / "profile" / "achievements.md"
         self.targets_path = self.base_dir / "profile" / "targets.md"
         self.applications_dir = self.base_dir / "applications"
@@ -68,8 +72,7 @@ class JobAgentEngine:
             st = (r.get("status") or "shortlisted").strip().lower()
             status_counts[st] = status_counts.get(st, 0) + 1
 
-        shortlist_content = read_text("jobs/shortlist.md")
-        shortlist_count = len(re.findall(r"### \d+\.", shortlist_content)) or 11
+        shortlist_count = len(self.get_watchlist_jobs()) or len(self.get_watchlist_companies())
         app_dirs = [d for d in self.applications_dir.iterdir() if d.is_dir()] if self.applications_dir.exists() else []
         _, seen = portals.load_seen_state()
         ranked_count = sum(1 for e in seen.values() if e.get("status") == "ranked")
@@ -83,8 +86,8 @@ class JobAgentEngine:
             "scraped_ranked_count": ranked_count,
             "scanner_active": self.scanner_active,
             "last_scan_time": self.last_scan_time or "Never",
-            "candidate_name": "Avijit Mukherjee",
-            "primary_domain": "Senior Product Manager | Payments Platforms, Merchant Acquiring & Agentic AI"
+            "candidate_name": self.get_profile().get("full_name", "Avijit Mukherjee"),
+            "primary_domain": self.get_profile().get("headline", "Senior Product Manager | Payments Platforms, Merchant Acquiring & Agentic AI")
         }
 
     def get_tracker(self):
@@ -1330,6 +1333,15 @@ class JobAgentEngine:
         red_flag_md = "\n".join(f"- {rf}" for rf in fit_data["red_flags"]) if fit_data["red_flags"] else "- None identified."
         gap_q_md = "\n".join(f"{idx+1}. {q}" for idx, q in enumerate(fit_data["gap_questions"])) if fit_data["gap_questions"] else "No missing facts required before drafting."
 
+        sb = fit_data.get("salary_benchmark") or {}
+        sal_md = (
+            f"### Estimated Market Salary\n"
+            f"- **Average:** {sb.get('avg_display', 'N/A')}\n"
+            f"- **Range:** {sb.get('range_display', 'N/A')} ({sb.get('split_note', '')})\n"
+            + (f"- **Stated in JD:** {sb['stated_in_jd']}\n" if sb.get("stated_in_jd") else "")
+            + "\n"
+        ) if sb else ""
+
         fit_md = f"""# Fit Screen: {company} – {role}
 
 ## Verdict: {fit_data['verdict']} (Score: {fit_data['score']} / 10 | Rank Rubric: {fit_data['rank_score']} / 100 — {fit_data['rank_verdict']})
@@ -1338,7 +1350,7 @@ class JobAgentEngine:
 - **Language Gate:** {fit_data['gates']['language_gate']} ({fit_data['gates']['language_note']})
 - **Posting Guard:** {fit_data['guard_verdict']}
 
-### Rubric Breakdown (1–10 UI Scale & 0–100 Rank Scale)
+{sal_md}### Rubric Breakdown (1–10 UI Scale & 0–100 Rank Scale)
 - **Domain Match (30%):** {fit_data['breakdown']['domain_match']} / 10
 - **Seniority & Scope (20%):** {fit_data['breakdown']['seniority_match']} / 10
 - **Technical & AI Depth (15%):** {fit_data['breakdown']['technical_ai_depth']} / 10
@@ -1384,9 +1396,19 @@ class JobAgentEngine:
         write_text(f"applications/{slug}/resume.md", resume_md)
 
         # 4. Write cover_note.md (<180 words, no reason for leaving Visa, grounded proof points from canonical Master CV)
+        prof = self.get_profile()
+        sig_name = prof.get("full_name") or "Avijit Mukherjee"
+        sig_parts = [p for p in [
+            prof.get("address") or prof.get("city") or "Bengaluru, India",
+            prof.get("phone") or "+91 9038415509",
+            prof.get("email") or "vjtmkhrj33@gmail.com",
+            prof.get("linkedin") or "linkedin.com/in/avijitmukherjeepm",
+        ] if p]
+        sig_line = " | ".join(sig_parts)
+
         cover_note = f"""# Cover Note: {company} – {role}
 
-**Subject:** {role} – Avijit Mukherjee
+**Subject:** {role} – {sig_name}
 
 Hi [Hiring Team / {company} Product Leadership],
 
@@ -1399,8 +1421,8 @@ As a Senior Product Manager with almost 14 years in payments technology (nearly 
 Certified Scrum Product Owner (CSPO) and two-time Visa STAR Award winner (2024, 2025)—I would welcome 15 minutes to discuss how this background supports {company}.
 
 Best regards,
-Avijit Mukherjee
-Bengaluru, India | +91 9038415509 | vjtmkhrj33@gmail.com | linkedin.com/in/avijitmukherjeepm
+{sig_name}
+{sig_line}
 """
         write_text(f"applications/{slug}/cover_note.md", cover_note)
 
@@ -1478,10 +1500,28 @@ Bengaluru, India | +91 9038415509 | vjtmkhrj33@gmail.com | linkedin.com/in/aviji
         )
         self.append_application_log(company, role, "variant made", f"Saved {docx_filename}; {note_text}")
 
+        # 9b. Persist pack metadata (including salary_benchmark) so Tailored Packs tab always displays it
+        meta_payload = {
+            "slug": slug,
+            "company": company,
+            "role": role,
+            "location": location,
+            "job_url": job_url,
+            "score": fit_data.get("score"),
+            "rank_score": fit_data.get("rank_score"),
+            "rank_verdict": fit_data.get("rank_verdict"),
+            "verdict": fit_data.get("verdict"),
+            "salary_benchmark": fit_data.get("salary_benchmark"),
+            "docx_filename": docx_filename,
+            "updated_at": datetime.now().isoformat(timespec="seconds"),
+        }
+        write_text(f"applications/{slug}/meta.json", json.dumps(meta_payload, indent=2))
+
         return {
             "slug": slug,
             "folder": str(app_dir),
             "docx_filename": docx_filename,
+            "salary_benchmark": fit_data.get("salary_benchmark"),
             "files": {
                 "docx": f"/download/applications/{slug}/{docx_filename}",
                 "resume_md": f"/download/applications/{slug}/resume.md",
@@ -2266,6 +2306,8 @@ Target total compensation equivalent to USD 100,000–200,000 globally (or compe
         # Pool dedup by canonical URL (without ?utm_source=...) before storing/fetching detail
         seen_urls = set()
         pool = []
+        excluded_target_count = 0
+        target_location = locations[0] if locations else ""
         for h in raw_hits:
             u = (h.get("url") or "").strip().rstrip("/")
             t = (h.get("title") or "").strip()
@@ -2273,10 +2315,19 @@ Target total compensation equivalent to USD 100,000–200,000 globally (or compe
             if not u or not t or not c:
                 continue
             h["company"] = c
+            # Exclude Target/Watchlist companies so Live Scrape focuses on the rest of companies
+            if self.is_target_company(c):
+                excluded_target_count += 1
+                continue
+            # Enforce location and recency (24h / N days) filters consistently across all portals
+            if target_location and not portals.matches_location(h.get("location") or "", target_location):
+                continue
+            if jobage_days and not portals.is_within_days(h.get("date"), jobage_days):
+                continue
             canon_u = re.sub(r"[?&]utm_[^=]+=[^&]+", "", u).rstrip("?&/")
             if canon_u in seen_urls:
                 continue
-            # Pre-filter strictly to PM/Product/Payment roles if broad results slipped in
+            # Pre-filter strictly to relevant PM/Product/Payment roles
             tl = t.lower()
             if not any(k in tl for k in ["product", "payments", "acquiring", "fintech", "settlement", "program manager"]):
                 continue
@@ -2323,6 +2374,7 @@ Target total compensation equivalent to USD 100,000–200,000 globally (or compe
             "timestamp": self.last_scan_time,
             "total_fetched": len(raw_hits),
             "filtered_pm_hits": len(pool),
+            "excluded_target_count": excluded_target_count,
             "added_count": store_res["added_count"],
             "added_keys": store_res["added_keys"],
             "dedup_counts": store_res["counts"],
@@ -2703,4 +2755,298 @@ Target total compensation equivalent to USD 100,000–200,000 globally (or compe
             "total_hours": total_hours,
             "heatmap": heatmap,
             "markdown": report_md,
+        }
+
+    # --- Candidate Profile & Master CV Management ---
+
+    def _default_profile(self) -> dict:
+        return {
+            "full_name": "Avijit Mukherjee",
+            "headline": "Senior Product Manager | Payments Platforms, Merchant Acquiring & Agentic AI",
+            "phone": "+91 9038415509",
+            "email": "vjtmkhrj33@gmail.com",
+            "linkedin": "https://linkedin.com/in/avijitmukherjeepm",
+            "address": "Bengaluru, India",
+            "city": "Bengaluru",
+            "website": "",
+            "photo_file": "",
+            "updated_at": "",
+        }
+
+    def get_profile(self) -> dict:
+        defaults = self._default_profile()
+        if self.profile_json_path.exists():
+            try:
+                saved = json.loads(self.profile_json_path.read_text(encoding="utf-8"))
+                defaults.update({k: v for k, v in saved.items() if v is not None})
+            except Exception:
+                pass
+        photo_file = defaults.get("photo_file") or ""
+        if photo_file and (self.profile_dir / photo_file).exists():
+            defaults["photo_url"] = f"/download/profile/{photo_file}"
+        else:
+            defaults["photo_url"] = ""
+        defaults["master_cv"] = self.get_master_cv_info()
+        return defaults
+
+    def save_profile(self, payload: dict) -> dict:
+        self.profile_dir.mkdir(parents=True, exist_ok=True)
+        current = self.get_profile()
+        editable_keys = ("full_name", "headline", "phone", "email", "linkedin", "address", "city", "website")
+        for k in editable_keys:
+            if k in payload:
+                current[k] = str(payload.get(k) or "").strip()
+        current["updated_at"] = datetime.now().isoformat(timespec="seconds")
+        # Persist clean JSON without derived fields
+        to_save = {k: current.get(k, "") for k in (*editable_keys, "photo_file", "updated_at")}
+        self.profile_json_path.write_text(json.dumps(to_save, indent=2), encoding="utf-8")
+        return self.get_profile()
+
+    def save_profile_photo(self, filename: str, raw_bytes: bytes) -> dict:
+        self.profile_dir.mkdir(parents=True, exist_ok=True)
+        ext = Path(filename or "avatar.png").suffix.lower()
+        if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+            ext = ".png"
+        # Clean up previous avatar files
+        for old in self.profile_dir.glob("avatar.*"):
+            try:
+                old.unlink()
+            except Exception:
+                pass
+        target_name = f"avatar{ext}"
+        (self.profile_dir / target_name).write_bytes(raw_bytes)
+        current = self.get_profile()
+        current["photo_file"] = target_name
+        to_save = {
+            k: current.get(k, "")
+            for k in ("full_name", "headline", "phone", "email", "linkedin", "address", "city", "website", "photo_file", "updated_at")
+        }
+        to_save["updated_at"] = datetime.now().isoformat(timespec="seconds")
+        self.profile_json_path.write_text(json.dumps(to_save, indent=2), encoding="utf-8")
+        return self.get_profile()
+
+    def get_master_cv_info(self) -> dict:
+        md_exists = self.master_cv_path.exists()
+        docx_exists = self.master_cv_docx_path.exists()
+        md_text = self.master_cv_path.read_text(encoding="utf-8") if md_exists else ""
+        words = len(md_text.split()) if md_text else 0
+        mtime = ""
+        if md_exists:
+            mtime = datetime.fromtimestamp(self.master_cv_path.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+        elif docx_exists:
+            mtime = datetime.fromtimestamp(self.master_cv_docx_path.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+        return {
+            "md_exists": md_exists,
+            "docx_exists": docx_exists,
+            "word_count": words,
+            "updated_at": mtime,
+            "md_url": "/download/profile/master_cv.md" if md_exists else "",
+            "docx_url": "/download/profile/master_cv.docx" if docx_exists else "",
+        }
+
+    def save_uploaded_master_cv(self, filename: str, raw_bytes: bytes) -> dict:
+        self.profile_dir.mkdir(parents=True, exist_ok=True)
+        ext = Path(filename or "master_cv.md").suffix.lower()
+        if ext in (".md", ".txt"):
+            text = raw_bytes.decode("utf-8", errors="replace")
+            self.master_cv_path.write_text(text, encoding="utf-8")
+            self.generate_docx(text, self.master_cv_docx_path)
+            note = f"Uploaded {filename} -> synced master_cv.md & master_cv.docx"
+        elif ext == ".docx":
+            self.master_cv_docx_path.write_bytes(raw_bytes)
+            doc = docx.Document(self.master_cv_docx_path)
+            extracted = "\n\n".join(p.text.strip() for p in doc.paragraphs if p.text.strip())
+            if extracted:
+                self.master_cv_path.write_text(extracted, encoding="utf-8")
+            note = f"Uploaded {filename} -> saved master_cv.docx & extracted master_cv.md"
+        elif ext == ".pdf":
+            pdf_path = self.profile_dir / "master_cv.pdf"
+            pdf_path.write_bytes(raw_bytes)
+            note = f"Uploaded {filename} -> saved profile/master_cv.pdf"
+        else:
+            return {"ok": False, "error": f"Unsupported CV format '{ext}'. Use .md, .txt, .docx, or .pdf."}
+
+        return {"ok": True, "message": note, "master_cv": self.get_master_cv_info()}
+
+    # --- Target Companies Watchlist (replaces stale shortlist.md links) ---
+
+    def _default_watchlist_companies(self) -> list[str]:
+        default_list = [
+            "Stripe", "Adyen", "Checkout.com", "Worldpay", "Fiserv", "Global Payments",
+            "PayPal", "Mastercard", "American Express", "Wise", "Airwallex", "Rapyd",
+            "Nuvei", "Paysafe", "Nexi", "Network International", "Razorpay", "PhonePe",
+            "Juspay", "Cashfree", "Pine Labs", "BillDesk", "PayU", "Paytm",
+            "Revolut", "Klarna", "Monzo", "Plaid", "Marqeta", "Thunes", "dLocal", "Payoneer", "Flywire",
+        ]
+        targets_txt = read_text("profile/targets.md")
+        if targets_txt:
+            parsed = []
+            for line in targets_txt.splitlines():
+                if line.startswith("Payments and processors:") or line.startswith("Fintech and platforms:"):
+                    part = line.split(":", 1)[1].strip().rstrip(".")
+                    parsed.extend([c.strip() for c in part.split(",") if c.strip()])
+            if parsed:
+                return parsed
+        return default_list
+
+    def get_watchlist_companies(self) -> list[str]:
+        if self.watchlist_json_path.exists():
+            try:
+                data = json.loads(self.watchlist_json_path.read_text(encoding="utf-8"))
+                if isinstance(data, list) and data:
+                    return [str(c).strip() for c in data if str(c).strip()]
+            except Exception:
+                pass
+        companies = self._default_watchlist_companies()
+        self.profile_dir.mkdir(parents=True, exist_ok=True)
+        self.watchlist_json_path.write_text(json.dumps(companies, indent=2), encoding="utf-8")
+        return companies
+
+    def _save_watchlist_companies(self, companies: list[str]) -> list[str]:
+        self.profile_dir.mkdir(parents=True, exist_ok=True)
+        deduped = []
+        seen = set()
+        for c in companies:
+            clean = c.strip()
+            if clean and clean.lower() not in seen:
+                seen.add(clean.lower())
+                deduped.append(clean)
+        self.watchlist_json_path.write_text(json.dumps(deduped, indent=2), encoding="utf-8")
+        return deduped
+
+    def add_watchlist_company(self, company: str) -> list[str]:
+        current = self.get_watchlist_companies()
+        if company.strip():
+            current.append(company.strip())
+        return self._save_watchlist_companies(current)
+
+    def remove_watchlist_company(self, company: str) -> list[str]:
+        target_low = company.strip().lower()
+        current = [c for c in self.get_watchlist_companies() if c.lower() != target_low]
+        return self._save_watchlist_companies(current)
+
+    def is_target_company(self, company_name: str) -> bool:
+        c_low = portals.normalize_company_display(company_name or "").strip().lower()
+        if not c_low:
+            return False
+        for target in self.get_watchlist_companies():
+            t_low = target.lower()
+            if t_low == c_low or (len(t_low) >= 4 and (t_low in c_low or c_low in t_low)):
+                return True
+        return False
+
+    def get_watchlist_jobs(self) -> list[dict]:
+        """Returns the latest active scraped job(s) from seen_jobs.json for each Target Company on watchlist."""
+        companies = self.get_watchlist_companies()
+        _, seen = portals.load_seen_state()
+        results = []
+        for target in companies:
+            t_low = target.lower()
+            matches = []
+            for key, entry in seen.items():
+                if entry.get("status") == "expired":
+                    continue
+                comp = portals.normalize_company_display(entry.get("company") or "").strip()
+                c_low = comp.lower()
+                if c_low == t_low or (len(t_low) >= 4 and (t_low in c_low or c_low in t_low)):
+                    matches.append((key, entry))
+            matches.sort(
+                key=lambda item: (
+                    item[1].get("rank_score") if isinstance(item[1].get("rank_score"), (int, float)) else 0,
+                    item[1].get("date") or item[1].get("first_seen") or "",
+                ),
+                reverse=True,
+            )
+            if matches:
+                # Show up to 2 latest active roles per target company
+                for _, entry in matches[:2]:
+                    role = entry.get("title") or "Senior Product Manager"
+                    loc = entry.get("location") or "Global / India"
+                    comp = portals.normalize_company_display(entry.get("company") or target)
+                    rs = entry.get("rank_score")
+                    qs = entry.get("quick_score")
+                    fit_label = f"{rs}/100 ({entry.get('rank_band', '')})" if rs is not None else (f"Fit {qs}/10" if qs else entry.get("fit", "active"))
+                    results.append({
+                        "company": comp,
+                        "watchlist_company": target,
+                        "role": role,
+                        "location": loc,
+                        "link": entry.get("url") or "",
+                        "portal": entry.get("portal") or "seen",
+                        "date": entry.get("date") or entry.get("first_seen") or "",
+                        "fit": fit_label,
+                        "has_live_job": True,
+                        "salary_benchmark": salary.estimate_market_salary(comp, role, loc),
+                        **portals.build_referral_links(comp, role),
+                    })
+            else:
+                results.append({
+                    "company": target,
+                    "watchlist_company": target,
+                    "role": "No active role scraped yet — click Refresh Watchlist",
+                    "location": "Watchlist",
+                    "link": "",
+                    "portal": "watchlist",
+                    "date": "",
+                    "fit": "On Watch",
+                    "has_live_job": False,
+                    "salary_benchmark": None,
+                    **portals.build_referral_links(target, "Senior Product Manager"),
+                })
+        # Sort companies with live jobs first, then alphabetically
+        results.sort(key=lambda r: (0 if r["has_live_job"] else 1, r["company"].lower()))
+        return results
+
+    def refresh_watchlist_jobs(self, integrations_mgr=None) -> dict:
+        """Scrapes latest jobs specifically for Target/Watchlist companies and stores them in seen_jobs.json."""
+        companies = self.get_watchlist_companies()
+        raw_hits = []
+        if integrations_mgr is not None:
+            try:
+                for aj in integrations_mgr.crawl_public_job_boards():
+                    raw_hits.append({
+                        "title": aj.get("title", ""),
+                        "company": aj.get("company", ""),
+                        "location": aj.get("location", ""),
+                        "date": aj.get("posted_date"),
+                        "url": aj.get("link", ""),
+                        "portal": "target-ats",
+                        "source": "watchlist",
+                    })
+            except Exception:
+                pass
+        # Also query Freehire for top watchlist companies
+        for comp in companies[:10]:
+            try:
+                res = portals.search_freehire(f"{comp} product manager", jobage_days=30, limit=5)
+                raw_hits.extend(res.get("results") or [])
+            except Exception:
+                pass
+
+        pool = []
+        seen_urls = set()
+        for h in raw_hits:
+            u = (h.get("url") or "").strip().rstrip("/")
+            t = (h.get("title") or "").strip()
+            c = portals.normalize_company_display(h.get("company") or "")
+            if not u or not t or not c or not self.is_target_company(c):
+                continue
+            if not any(k in t.lower() for k in ("product", "payments", "acquiring", "fintech", "settlement")):
+                continue
+            if u in seen_urls:
+                continue
+            seen_urls.add(u)
+            h["company"] = c
+            fit_res = self.score_jd(c, t, h.get("description") or t, h.get("location") or "")
+            h["quick_score"] = fit_res["score"]
+            h["rank_score_preview"] = fit_res["rank_score"]
+            h["fit"] = "high" if fit_res["score"] >= 7.5 else ("medium" if fit_res["score"] >= 6.0 else "low")
+            pool.append(h)
+
+        store_res = portals.store_scraped_jobs(pool)
+        return {
+            "ok": True,
+            "fetched": len(pool),
+            "added": store_res["added_count"],
+            "jobs": self.get_watchlist_jobs(),
         }

@@ -83,6 +83,9 @@
         <button onclick="switchTab('integrations')" class="nav-tab px-3 py-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800/60 whitespace-nowrap" data-tab="integrations">
           ⚙️ Integrations
         </button>
+        <button onclick="switchTab('profile')" class="nav-tab px-3 py-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800/60 whitespace-nowrap" data-tab="profile">
+          🧑 Profile &amp; CV
+        </button>
       </nav>
     </div>
   </header>
@@ -224,6 +227,7 @@
             <label class="block font-semibold text-slate-700 mb-1">Recency &amp; Work Mode</label>
             <div class="flex space-x-2">
               <select id="scrape-jobage" class="w-1/2 border border-slate-300 rounded-lg px-2 py-2 bg-white">
+                <option value="1">Last 24h</option>
                 <option value="7">Last 7d</option>
                 <option value="14" selected>Last 14d</option>
                 <option value="30">Last 30d</option>
@@ -308,19 +312,28 @@
         </div>
       </div>
 
-      <!-- Curated Target Shortlist -->
+      <!-- Target Companies Watchlist (Latest Scraped Roles) -->
       <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="px-4 py-3 bg-slate-50 border-b border-slate-200">
-          <h3 class="font-bold text-slate-900 text-sm">Curated Target Processor Shortlist</h3>
+        <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="font-bold text-slate-900 text-sm">🎯 Target Companies Watchlist (Latest Scraped Roles)</h3>
+            <p class="text-[11px] text-slate-500">Shows the latest active scraped role for each target company. Excluded from Live Scrape so Live Scrape surfaces other companies.</p>
+          </div>
+          <div class="flex items-center gap-2 text-xs">
+            <input id="watchlist-add-input" type="text" placeholder="Add target company..." class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <button onclick="addWatchlistCompany()" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold px-3 py-1.5 rounded-lg">+ Add</button>
+            <button id="btn-refresh-watchlist" onclick="refreshWatchlist()" class="bg-blue-600 hover:bg-blue-500 text-white font-semibold px-3 py-1.5 rounded-lg">🔄 Refresh Watchlist</button>
+          </div>
         </div>
+        <div id="watchlist-chips" class="px-4 py-2.5 bg-slate-50/50 border-b border-slate-100 flex flex-wrap gap-1.5"></div>
         <div class="overflow-x-auto">
           <table class="w-full text-left text-xs">
             <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider">
               <tr>
-                <th class="py-3 px-4">Company &amp; Role</th>
+                <th class="py-3 px-4">Company &amp; Latest Role</th>
                 <th class="py-3 px-4">Location</th>
                 <th class="py-3 px-4">Est. Salary (Market)</th>
-                <th class="py-3 px-4">Fit Level</th>
+                <th class="py-3 px-4">Fit / Status</th>
                 <th class="py-3 px-4">Referral Links</th>
                 <th class="py-3 px-4 text-right">Actions</th>
               </tr>
@@ -882,6 +895,104 @@
       </div>
     </section>
 
+    <!-- TAB 10: PROFILE & MASTER CV -->
+    <section id="tab-profile" class="tab-content space-y-6">
+      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">Candidate Profile &amp; Master CV</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Update your personal contact details, profile photo, address, and canonical Master CV used for tailoring.</p>
+        </div>
+        <span id="profile-save-status" class="text-xs font-semibold text-emerald-700 hidden"></span>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Photo & Master CV Upload -->
+        <div class="space-y-6">
+          <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center text-center space-y-4">
+            <div class="relative w-28 h-28 rounded-full overflow-hidden bg-slate-100 border-2 border-blue-200 flex items-center justify-center shadow-sm">
+              <img id="prof-photo-img" src="" alt="Profile Photo" class="w-full h-full object-cover hidden">
+              <span id="prof-photo-initials" class="text-2xl font-bold text-slate-500">AM</span>
+            </div>
+            <div>
+              <h3 id="prof-card-name" class="font-bold text-slate-900 text-sm">Avijit Mukherjee</h3>
+              <p id="prof-card-headline" class="text-[11px] text-slate-500 mt-0.5">Senior Product Manager</p>
+            </div>
+            <label class="cursor-pointer bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-4 py-2 rounded-lg transition shadow-sm">
+              📷 Upload Photo
+              <input id="prof-photo-input" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" onchange="uploadProfilePhoto(this)">
+            </label>
+          </div>
+
+          <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 pb-2">
+              <h3 class="font-bold text-slate-900 text-sm">📄 Upload Master CV</h3>
+              <p class="text-[11px] text-slate-500 mt-0.5">Supports <code>.docx</code>, <code>.md</code>, <code>.txt</code>, or <code>.pdf</code>. Syncs automatically with pack tailoring.</p>
+            </div>
+            <div id="prof-cv-status" class="text-xs bg-slate-50 border border-slate-200 rounded-lg p-3 text-slate-700 space-y-1">
+              Loading Master CV info...
+            </div>
+            <label class="block w-full text-center cursor-pointer bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold px-4 py-2.5 rounded-lg transition shadow-sm">
+              ⬆️ Choose &amp; Upload Master CV
+              <input id="prof-cv-input" type="file" accept=".docx,.md,.txt,.pdf" class="hidden" onchange="uploadMasterCv(this)">
+            </label>
+            <div class="flex items-center justify-between text-xs pt-1">
+              <button onclick="previewMasterCv()" class="text-blue-600 hover:underline font-semibold">👁️ Preview Master CV</button>
+              <a href="/download/profile/master_cv.docx" class="text-slate-600 hover:text-slate-900 underline font-medium">📥 Download .docx</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Basic Details Editor -->
+        <div class="lg:col-span-2 bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <div class="border-b border-slate-100 pb-3 flex items-center justify-between">
+            <h3 class="font-bold text-slate-900 text-sm">Personal &amp; Contact Details</h3>
+            <span class="text-[11px] text-slate-400">Saved to <code>profile/profile.json</code></span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Full Name</label>
+              <input id="prof-name" type="text" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Phone</label>
+              <input id="prof-phone" type="text" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Email</label>
+              <input id="prof-email" type="email" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">LinkedIn URL</label>
+              <input id="prof-linkedin" type="text" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div class="md:col-span-2">
+              <label class="block font-semibold text-slate-700 mb-1">Headline / Target Role</label>
+              <input id="prof-headline" type="text" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div class="md:col-span-2">
+              <label class="block font-semibold text-slate-700 mb-1">Full Address</label>
+              <input id="prof-address" type="text" placeholder="Street / Area, City, Country" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Preferred Base City</label>
+              <input id="prof-city" type="text" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Portfolio / GitHub / Website</label>
+              <input id="prof-website" type="text" placeholder="https://..." class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+          </div>
+
+          <div class="pt-4 border-t border-slate-100 flex justify-end">
+            <button onclick="saveProfileDetails()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-5 py-2.5 rounded-lg shadow-sm transition">
+              💾 Save Profile Details
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <!-- FIT SCORER & APPLICATION GENERATOR MODAL -->
@@ -997,6 +1108,7 @@
       if (tabId === 'skills') loadSkillsBrain();
       if (tabId === 'interview') { loadScreeningQuestions(); loadPrepBrief(); }
       if (tabId === 'integrations') loadIntegrationsConfig();
+      if (tabId === 'profile') loadProfile();
     }
 
     window.__allSeenJobs = [];
@@ -1192,8 +1304,21 @@
 
     async function loadShortlist() {
       try {
-        const res = await fetch('/api/shortlist');
-        const jobs = await res.json();
+        const res = await fetch('/api/watchlist');
+        const data = await res.json();
+        const companies = data.companies || [];
+        const jobs = data.jobs || [];
+
+        const chipsEl = document.getElementById('watchlist-chips');
+        if (chipsEl) {
+          chipsEl.innerHTML = companies.map(c => `
+            <span class="inline-flex items-center gap-1 bg-white border border-slate-200 text-slate-700 text-[11px] font-medium px-2 py-0.5 rounded-full">
+              ${esc(c)}
+              <button data-company="${esc(c)}" onclick="removeWatchlistCompany(this.dataset.company)" class="text-slate-400 hover:text-red-600 font-bold ml-0.5" title="Remove from watchlist">×</button>
+            </span>
+          `).join('');
+        }
+
         const tbody = document.getElementById('shortlist-table-body');
         tbody.innerHTML = jobs.map(j => {
           const cleanLink = safeHttpUrl(j.link);
@@ -1201,30 +1326,66 @@
           <tr class="hover:bg-slate-50 transition">
             <td class="py-3 px-4">
               <span class="font-bold text-slate-900">${esc(j.company)}</span>
-              <p class="text-slate-500 text-[11px]">${esc(j.role)}</p>
-              ${j.link_note ? `<span class="inline-block mt-0.5 text-[10px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded">${esc(j.link_note)}</span>` : ''}
+              ${j.date ? `<span class="ml-1.5 text-[10px] text-slate-400">${esc(j.date)}</span>` : ''}
+              <p class="text-slate-600 text-[11px]">${esc(j.role)}</p>
             </td>
             <td class="py-3 px-4 text-slate-600">${esc(j.location)}</td>
-            <td class="py-3 px-4">${renderSalaryCell(j.salary_benchmark)}</td>
-            <td class="py-3 px-4"><span class="text-amber-500 font-medium">${esc(j.fit)}</span></td>
+            <td class="py-3 px-4">${j.salary_benchmark ? renderSalaryCell(j.salary_benchmark) : '<span class="text-slate-400 text-[11px]">—</span>'}</td>
+            <td class="py-3 px-4"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${j.has_live_job ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}">${esc(j.fit)}</span></td>
             <td class="py-3 px-4 space-x-2 whitespace-nowrap">
               <a href="${esc(j.recruiter_search_url)}" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:underline text-[11px]">Recruiters ↗</a>
               <a href="${esc(j.peer_search_url)}" target="_blank" rel="noopener noreferrer" class="text-indigo-600 hover:underline text-[11px]">Peers ↗</a>
             </td>
             <td class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
               ${cleanLink ? `<a href="${esc(cleanLink)}" target="_blank" rel="noopener noreferrer" class="text-blue-700 hover:text-blue-900 underline font-medium text-[11px]">Portal ↗</a>` : ''}
-              <button data-company="${esc(j.company)}" data-role="${esc(j.role)}" data-location="${esc(j.location)}" data-url="${esc(cleanLink)}" onclick="openScrutinyFromBtn(this)" class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-2.5 py-1 rounded shadow-sm text-[11px]">
-                🕵️ 5-Lens
-              </button>
-              <button data-company="${esc(j.company)}" data-role="${esc(j.role)}" data-location="${esc(j.location)}" data-url="${esc(cleanLink)}" onclick="openFitFromBtn(this)" class="bg-blue-600 hover:bg-blue-500 text-white font-semibold px-2.5 py-1 rounded shadow-sm text-[11px]">
-                Score &amp; Tailor
-              </button>
+              ${j.has_live_job ? `
+                <button data-company="${esc(j.company)}" data-role="${esc(j.role)}" data-location="${esc(j.location)}" data-url="${esc(cleanLink)}" onclick="openScrutinyFromBtn(this)" class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-2.5 py-1 rounded shadow-sm text-[11px]">🕵️ 5-Lens</button>
+                <button data-company="${esc(j.company)}" data-role="${esc(j.role)}" data-location="${esc(j.location)}" data-url="${esc(cleanLink)}" onclick="openFitFromBtn(this)" class="bg-blue-600 hover:bg-blue-500 text-white font-semibold px-2.5 py-1 rounded shadow-sm text-[11px]">Score &amp; Tailor</button>
+              ` : ''}
             </td>
           </tr>
         `;
         }).join('');
       } catch (err) {
-        console.error('Error loading shortlist:', err);
+        console.error('Error loading watchlist:', err);
+      }
+    }
+
+    async function addWatchlistCompany() {
+      const inp = document.getElementById('watchlist-add-input');
+      const company = (inp?.value || '').trim();
+      if (!company) return;
+      await fetch('/api/watchlist/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ company })
+      });
+      inp.value = '';
+      loadShortlist();
+      loadDashboard();
+    }
+
+    async function removeWatchlistCompany(company) {
+      await fetch('/api/watchlist/remove', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ company })
+      });
+      loadShortlist();
+      loadDashboard();
+    }
+
+    async function refreshWatchlist() {
+      const btn = document.getElementById('btn-refresh-watchlist');
+      btn.innerText = '⏳ Refreshing...';
+      btn.disabled = true;
+      try {
+        await fetch('/api/watchlist/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        await loadShortlist();
+        loadDashboard();
+      } finally {
+        btn.innerText = '🔄 Refresh Watchlist';
+        btn.disabled = false;
       }
     }
 
@@ -1254,7 +1415,8 @@
         });
         const data = await res.json();
         const errNote = (data.portal_errors && data.portal_errors.length) ? ` (${data.portal_errors.length} portal warning)` : '';
-        banner.innerText = `Done @ ${data.timestamp}: ${data.filtered_pm_hits} PM hits, ${data.added_count} newly stored${errNote}`;
+        const exNote = data.excluded_target_count ? ` • ${data.excluded_target_count} Target Watchlist skipped` : '';
+        banner.innerText = `Done @ ${data.timestamp}: ${data.filtered_pm_hits} PM hits, ${data.added_count} newly stored${exNote}${errNote}`;
         renderSeenJobs(data.seen_jobs || []);
         loadDashboard();
       } catch (err) {
@@ -1415,12 +1577,35 @@
         grid.innerHTML = '<div class="col-span-2 text-center py-8 text-slate-400 text-xs">No tailored applications generated yet. Click "+ Generate New Pack" above.</div>';
         return;
       }
-      grid.innerHTML = apps.map(a => `
-        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
-          <div class="flex items-center justify-between pb-2 border-b border-slate-100">
-            <h3 class="font-bold text-slate-900 text-sm capitalize">${esc(a.slug.replace(/-/g, ' '))}</h3>
-            <span class="bg-emerald-100 text-emerald-800 text-[10px] px-2 py-0.5 rounded-full font-bold">Pack Ready</span>
+      grid.innerHTML = apps.map(a => {
+        const sb = a.salary_benchmark;
+        const salHtml = sb ? `
+          <div class="p-2 bg-emerald-50/80 border border-emerald-200 rounded-lg text-[11px] flex flex-wrap items-center justify-between gap-1.5">
+            <div>
+              <span class="font-bold text-emerald-900">💰 ${esc(sb.avg_display)}</span>
+              <span class="text-slate-600">(${esc(sb.range_display)})</span>
+              ${sb.stated_in_jd ? `<span class="ml-1 font-bold text-emerald-800">[JD: ${esc(sb.stated_in_jd)}]</span>` : ''}
+            </div>
+            <div class="flex gap-2">
+              ${sb.region === 'IN' && sb.ambitionbox_url ? `<a href="${esc(safeHttpUrl(sb.ambitionbox_url))}" target="_blank" rel="noopener noreferrer" class="text-blue-700 hover:underline font-semibold">AmbitionBox ↗</a>` : ''}
+              ${sb.glassdoor_url ? `<a href="${esc(safeHttpUrl(sb.glassdoor_url))}" target="_blank" rel="noopener noreferrer" class="text-emerald-700 hover:underline font-semibold">Glassdoor ↗</a>` : ''}
+              ${sb.levels_url ? `<a href="${esc(safeHttpUrl(sb.levels_url))}" target="_blank" rel="noopener noreferrer" class="text-indigo-700 hover:underline font-semibold">Levels.fyi ↗</a>` : ''}
+            </div>
           </div>
+        ` : '';
+        return `
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+          <div class="flex items-start justify-between gap-2 pb-2 border-b border-slate-100">
+            <div>
+              <h3 class="font-bold text-slate-900 text-sm">${esc(a.company || a.slug.replace(/-/g, ' '))}${a.role ? ` — <span class="font-medium text-slate-700">${esc(a.role)}</span>` : ''}</h3>
+              <p class="text-[11px] text-slate-500">${esc(a.location || 'Bengaluru')}</p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              ${a.score ? `<span class="bg-blue-100 text-blue-800 text-[10px] px-2 py-0.5 rounded-full font-bold">★ ${esc(a.score)}/10</span>` : ''}
+              <span class="bg-emerald-100 text-emerald-800 text-[10px] px-2 py-0.5 rounded-full font-bold">Pack Ready</span>
+            </div>
+          </div>
+          ${salHtml}
           <div class="grid grid-cols-2 gap-2 text-xs">
             <button onclick="previewAppFile('${esc(a.slug)}', 'fit.md')" class="text-left bg-slate-50 hover:bg-blue-50 border border-slate-200 p-2 rounded text-slate-700 font-medium">📊 Fit &amp; Gap Screen</button>
             ${a.has_panel_review ? `<button onclick="previewAppFile('${esc(a.slug)}', 'panel_review.md')" class="text-left bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 p-2 rounded text-indigo-900 font-semibold">🕵️ 5-Persona Panel</button>` : `<button onclick="previewAppFile('${esc(a.slug)}', 'jd.md')" class="text-left bg-slate-50 hover:bg-blue-50 border border-slate-200 p-2 rounded text-slate-700 font-medium">📋 Sanitized JD</button>`}
@@ -1435,7 +1620,8 @@
             <a href="/download/applications/${esc(a.slug)}/fit.md" target="_blank" rel="noopener noreferrer" class="text-slate-500 hover:text-slate-800 underline text-[11px]">Raw Fit ↗</a>
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
     }
 
     async function loadTracker() {
@@ -1673,7 +1859,8 @@
         });
         const data = await res.json();
         closeFitModal();
-        alert(`Application pack generated!\n\nDOCX: ${data.docx_filename}\nRank Rubric: ${data.fit_data.rank_score}/100 (${data.fit_data.rank_verdict})\nReadiness: ${data.quality_check.score}/100 (${data.quality_check.verdict})\nLogged to tracker.csv & applications-log.md.`);
+        const salTxt = data.salary_benchmark ? `\nEst. Salary: ${data.salary_benchmark.avg_display} (${data.salary_benchmark.range_display})` : '';
+        alert(`Application pack generated!\n\nDOCX: ${data.docx_filename}\nRank Rubric: ${data.fit_data.rank_score}/100 (${data.fit_data.rank_verdict})\nReadiness: ${data.quality_check.score}/100 (${data.quality_check.verdict})${salTxt}\nLogged to tracker.csv & applications-log.md.`);
         switchTab('applications');
       } catch (err) {
         alert('Error generating application pack.');
@@ -1891,8 +2078,17 @@
         container.classList.remove('hidden');
         res.results.forEach(j => {
           const div = document.createElement('div');
-          div.className = 'flex items-center justify-between bg-slate-50 rounded-lg px-3 py-2 border border-slate-200 text-xs';
-          div.innerHTML = `<div><a href="${esc(j.url)}" target="_blank" class="font-semibold text-blue-700 hover:underline">${esc(j.title)}</a> <span class="text-slate-500">@ ${esc(j.company || 'Unknown')} · ${esc(j.location || '')}</span></div><span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold text-[10px]">${esc(j.portal)}</span>`;
+          div.className = 'flex items-center justify-between gap-2 bg-slate-50 rounded-lg px-3 py-2 border border-slate-200 text-xs';
+          div.innerHTML = `
+            <div>
+              <a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer" class="font-semibold text-blue-700 hover:underline">${esc(j.title)}</a>
+              <span class="text-slate-500">@ ${esc(j.company || 'Unknown')} · ${esc(j.location || '')}</span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold text-[10px]">${esc(j.portal)}</span>
+              <button data-company="${esc(j.company || 'Target Company')}" data-role="${esc(j.title || '')}" data-location="${esc(j.location || location)}" data-url="${esc(j.url || '')}" onclick="openFitFromBtn(this)" class="bg-blue-600 hover:bg-blue-500 text-white font-semibold px-2 py-1 rounded text-[10px]">Score &amp; Tailor</button>
+            </div>
+          `;
           container.appendChild(div);
         });
       }
@@ -2223,7 +2419,140 @@
       }
     }
 
-    window.onload = () => { loadDashboard(); };
+    async function loadProfile() {
+      try {
+        const res = await fetch('/api/profile');
+        const p = await res.json();
+        document.getElementById('prof-name').value = p.full_name || '';
+        document.getElementById('prof-phone').value = p.phone || '';
+        document.getElementById('prof-email').value = p.email || '';
+        document.getElementById('prof-linkedin').value = p.linkedin || '';
+        document.getElementById('prof-headline').value = p.headline || '';
+        document.getElementById('prof-address').value = p.address || '';
+        document.getElementById('prof-city').value = p.city || '';
+        document.getElementById('prof-website').value = p.website || '';
+
+        document.getElementById('prof-card-name').innerText = p.full_name || 'Candidate';
+        document.getElementById('prof-card-headline').innerText = p.headline || '';
+
+        const img = document.getElementById('prof-photo-img');
+        const initials = document.getElementById('prof-photo-initials');
+        if (p.photo_url) {
+          img.src = p.photo_url + '?t=' + Date.now();
+          img.classList.remove('hidden');
+          initials.classList.add('hidden');
+        } else {
+          img.classList.add('hidden');
+          initials.classList.remove('hidden');
+          initials.innerText = (p.full_name || 'AM').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+        }
+
+        const cv = p.master_cv || {};
+        document.getElementById('prof-cv-status').innerHTML = `
+          <div><strong>Markdown:</strong> ${cv.md_exists ? `✅ Ready (${cv.word_count} words)` : '❌ Missing'}</div>
+          <div><strong>DOCX:</strong> ${cv.docx_exists ? '✅ Ready' : '❌ Missing'}</div>
+          ${cv.updated_at ? `<div><strong>Last Updated:</strong> ${esc(cv.updated_at)}</div>` : ''}
+        `;
+      } catch (err) {
+        console.error('Error loading profile:', err);
+      }
+    }
+
+    function showProfileStatus(msg, isError = false) {
+      const el = document.getElementById('profile-save-status');
+      el.innerText = msg;
+      el.className = `text-xs font-semibold ${isError ? 'text-red-600' : 'text-emerald-700'}`;
+      el.classList.remove('hidden');
+      setTimeout(() => el.classList.add('hidden'), 4000);
+    }
+
+    async function saveProfileDetails() {
+      const payload = {
+        full_name: document.getElementById('prof-name').value.trim(),
+        phone: document.getElementById('prof-phone').value.trim(),
+        email: document.getElementById('prof-email').value.trim(),
+        linkedin: document.getElementById('prof-linkedin').value.trim(),
+        headline: document.getElementById('prof-headline').value.trim(),
+        address: document.getElementById('prof-address').value.trim(),
+        city: document.getElementById('prof-city').value.trim(),
+        website: document.getElementById('prof-website').value.trim(),
+      };
+      const res = await fetch('/api/profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (data.ok) {
+        showProfileStatus('✅ Profile saved!');
+        loadProfile();
+        loadDashboard();
+      } else {
+        showProfileStatus('⚠️ Failed to save profile.', true);
+      }
+    }
+
+    function readFileAsBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function uploadProfilePhoto(input) {
+      const file = input.files?.[0];
+      if (!file) return;
+      const b64 = await readFileAsBase64(file);
+      const res = await fetch('/api/profile/photo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: file.name, content_base64: b64 })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        showProfileStatus('✅ Profile photo updated!');
+        loadProfile();
+      } else {
+        showProfileStatus(`⚠️ ${data.error || 'Photo upload failed'}`, true);
+      }
+      input.value = '';
+    }
+
+    async function uploadMasterCv(input) {
+      const file = input.files?.[0];
+      if (!file) return;
+      const b64 = await readFileAsBase64(file);
+      const res = await fetch('/api/profile/upload_cv', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: file.name, content_base64: b64 })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        showProfileStatus(`✅ ${data.message}`);
+        loadProfile();
+      } else {
+        showProfileStatus(`⚠️ ${data.error || 'CV upload failed'}`, true);
+      }
+      input.value = '';
+    }
+
+    async function previewMasterCv() {
+      const res = await fetch('/api/profile/master_cv');
+      const data = await res.json();
+      document.getElementById('preview-modal-title').innerText = 'profile / master_cv.md';
+      document.getElementById('preview-modal-body').innerText = data.ok ? data.content : 'Master CV markdown not found.';
+      document.getElementById('preview-modal').classList.remove('hidden');
+    }
+
+    window.onload = () => {
+      loadDashboard();
+      loadApplications();
+      loadTracker();
+      loadProfile();
+    };
   </script>
 </body>
 </html>
