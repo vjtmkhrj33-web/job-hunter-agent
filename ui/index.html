@@ -20,15 +20,31 @@
   <header class="bg-slate-900 border-b border-slate-800 text-white sticky top-0 z-50 shadow-md">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
       <div class="flex items-center space-x-3">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-white font-bold shadow-lg shadow-blue-500/30 text-lg">
-          🎯
-        </div>
-        <div>
-          <div class="flex items-center space-x-2">
-            <h1 class="font-bold text-base tracking-tight text-white">Senior PM Job Hunter</h1>
-            <span id="host-env-badge" class="bg-blue-900/60 text-blue-300 text-xs px-2 py-0.5 rounded-full border border-blue-700/50 font-medium">Active</span>
+        <!-- Integrated Top-Left Profile Trigger -->
+        <button onclick="switchTab('profile')" title="Open Profile &amp; Master CV" class="group flex items-center space-x-2.5 bg-slate-800/80 hover:bg-slate-700/90 border border-slate-700 hover:border-blue-400/60 rounded-xl px-2.5 py-1.5 transition shadow-sm text-left">
+          <div class="w-9 h-9 rounded-full overflow-hidden bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-white font-bold text-xs shrink-0 ring-2 ring-blue-500/40 group-hover:ring-blue-400">
+            <img id="header-prof-img" src="" alt="Profile" class="w-full h-full object-cover hidden">
+            <span id="header-prof-initials">AM</span>
           </div>
-          <p class="text-xs text-slate-400">Avijit Mukherjee • Visa I6 Payments PM • Guarded & Grounded</p>
+          <div class="hidden sm:block leading-tight">
+            <div class="text-xs font-bold text-white group-hover:text-blue-300 transition">Profile &amp; CV</div>
+            <div id="header-prof-name" class="text-[10px] text-slate-400 truncate max-w-[110px]">Avijit Mukherjee</div>
+          </div>
+        </button>
+
+        <div class="h-7 w-px bg-slate-800 hidden sm:block"></div>
+
+        <div class="flex items-center space-x-2.5">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-white font-bold shadow-lg shadow-blue-500/30 text-base shrink-0">
+            🎯
+          </div>
+          <div>
+            <div class="flex items-center space-x-2">
+              <h1 class="font-bold text-base tracking-tight text-white">Senior PM Job Hunter</h1>
+              <span id="host-env-badge" class="bg-blue-900/60 text-blue-300 text-xs px-2 py-0.5 rounded-full border border-blue-700/50 font-medium">Active</span>
+            </div>
+            <p id="header-prof-sub" class="text-xs text-slate-400">Avijit Mukherjee • Visa I6 Payments PM • Guarded & Grounded</p>
+          </div>
         </div>
       </div>
 
@@ -82,9 +98,6 @@
         </button>
         <button onclick="switchTab('integrations')" class="nav-tab px-3 py-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800/60 whitespace-nowrap" data-tab="integrations">
           ⚙️ Integrations
-        </button>
-        <button onclick="switchTab('profile')" class="nav-tab px-3 py-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800/60 whitespace-nowrap" data-tab="profile">
-          🧑 Profile &amp; CV
         </button>
       </nav>
     </div>
@@ -2457,16 +2470,35 @@
         document.getElementById('prof-card-name').innerText = p.full_name || 'Candidate';
         document.getElementById('prof-card-headline').innerText = p.headline || '';
 
+        const initialsText = (p.full_name || 'AM').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+        const headerName = document.getElementById('header-prof-name');
+        if (headerName) headerName.innerText = p.full_name || 'Candidate';
+        const headerSub = document.getElementById('header-prof-sub');
+        if (headerSub) headerSub.innerText = `${p.full_name || 'Candidate'} • ${p.city || 'Bengaluru'} • Guarded & Grounded`;
+
         const img = document.getElementById('prof-photo-img');
         const initials = document.getElementById('prof-photo-initials');
+        const hImg = document.getElementById('header-prof-img');
+        const hInit = document.getElementById('header-prof-initials');
         if (p.photo_url) {
-          img.src = p.photo_url + '?t=' + Date.now();
+          const urlWithBust = p.photo_url + '?t=' + Date.now();
+          img.src = urlWithBust;
           img.classList.remove('hidden');
           initials.classList.add('hidden');
+          if (hImg && hInit) {
+            hImg.src = urlWithBust;
+            hImg.classList.remove('hidden');
+            hInit.classList.add('hidden');
+          }
         } else {
           img.classList.add('hidden');
           initials.classList.remove('hidden');
-          initials.innerText = (p.full_name || 'AM').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+          initials.innerText = initialsText;
+          if (hImg && hInit) {
+            hImg.classList.add('hidden');
+            hInit.classList.remove('hidden');
+            hInit.innerText = initialsText;
+          }
         }
 
         const cv = p.master_cv || {};
