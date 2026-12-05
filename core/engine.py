@@ -67,6 +67,19 @@ class JobAgentEngine:
         self.last_scan_time = None
         self.scanner_logs = []
 
+    def _read_text(self, path):
+        p = self.base_dir / path
+        if p.exists():
+            with open(p, "r", encoding="utf-8") as f:
+                return f.read()
+        return ""
+
+    def _write_text(self, path, content):
+        p = self.base_dir / path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(content)
+
     def get_stats(self):
         tracker_rows = self.get_tracker()
         status_counts = {}
@@ -232,7 +245,7 @@ class JobAgentEngine:
         }
 
     def get_shortlist(self):
-        raw = read_text("jobs/shortlist.md")
+        raw = self._read_text("jobs/shortlist.md")
         sections = raw.split("### ")
         jobs = []
         for s in sections[1:]:
@@ -587,7 +600,7 @@ class JobAgentEngine:
 
     def _get_candidate_corpus_lower(self) -> str:
         """Loads verified candidate facts + master CV text for honest ATS keyword matching."""
-        parts = [read_text("profile/master_cv.md")]
+        parts = [self._read_text("profile/master_cv.md")]
         if self.candidate_facts_path.exists():
             parts.append(self.candidate_facts_path.read_text(encoding="utf-8", errors="ignore"))
         return "\n".join(parts).lower()
@@ -1376,7 +1389,7 @@ class JobAgentEngine:
         fit_data = self.score_jd(company, role, cleaned_jd, location, guard_findings=guard_findings)
 
         # 1. Write jd.md (cleaned via posting_guard + source URL)
-        write_text(
+        self._write_text(
             f"applications/{slug}/jd.md",
             f"# {company} – {role}\n\n"
             f"**Location:** {location}\n"
@@ -1434,7 +1447,7 @@ class JobAgentEngine:
 4. {fit_data['proof_points'][3]}
 5. {fit_data['proof_points'][4]}
 """
-        write_text(f"applications/{slug}/fit.md", fit_md)
+        self._write_text(f"applications/{slug}/fit.md", fit_md)
 
         # 3. Write resume.md dynamically from canonical profile/master_cv.md (single source of truth)
         headline = (
@@ -1442,7 +1455,7 @@ class JobAgentEngine:
             if role and "product" in role.lower() and role.lower() != "senior product manager"
             else "Senior Product Manager | Payments Platforms, Merchant Acquiring and Agentic AI"
         )
-        master_cv_text = read_text("profile/master_cv.md")
+        master_cv_text = self._read_text("profile/master_cv.md")
         if master_cv_text.strip():
             resume_md = self._tailor_cv_for_jd(master_cv_text, company, role, cleaned_jd, headline)
         else:
@@ -1452,7 +1465,7 @@ class JobAgentEngine:
                 "Bengaluru, India  |  +91 9038415509  |  "
                 "vjtmkhrj33@gmail.com  |  linkedin.com/in/avijitmukherjeepm\n"
             )
-        write_text(f"applications/{slug}/resume.md", resume_md)
+        self._write_text(f"applications/{slug}/resume.md", resume_md)
 
         # 4. Write cover_note.md (<180 words, no reason for leaving Visa, grounded proof points from canonical Master CV)
         prof = self.get_profile()
@@ -1483,7 +1496,7 @@ Best regards,
 {sig_name}
 {sig_line}
 """
-        write_text(f"applications/{slug}/cover_note.md", cover_note)
+        self._write_text(f"applications/{slug}/cover_note.md", cover_note)
 
         # 5. Write outreach.md (<120 words each + LinkedIn People Search URLs per job-scraper Step 4.5)
         ref_links = fit_data["referral_links"]
@@ -1519,19 +1532,19 @@ Best regards,
 ### 4. Day 5 Follow-Up
 > Hi [Name], following up briefly on my note regarding {company}’s {role}. Remains top of my list—would welcome a short conversation whenever convenient. Thanks!
 """
-        write_text(f"applications/{slug}/outreach.md", outreach_md)
+        self._write_text(f"applications/{slug}/outreach.md", outreach_md)
 
         # 6. Application Answers (10 STAR answers)
         app_answers = self.generate_application_answers(company, role, cleaned_jd)
-        write_text(f"applications/{slug}/application_answers.md", app_answers)
+        self._write_text(f"applications/{slug}/application_answers.md", app_answers)
 
         # 7. Pre-submit Quality Check
         quality_check = self.run_pre_submit_quality_check(company, role, resume_md, cover_note, fit_data)
-        write_text(f"applications/{slug}/pre_submit_check.md", quality_check["markdown"])
+        self._write_text(f"applications/{slug}/pre_submit_check.md", quality_check["markdown"])
 
         # 7b. Agentic 5-Persona JD Scrutiny Report (career-ops A-G + ATS/HR/Tech/HM/Bar Raiser)
         scrutiny = self.run_agentic_jd_scrutiny(company, role, cleaned_jd, location, job_url=job_url)
-        write_text(f"applications/{slug}/panel_review.md", scrutiny["markdown"])
+        self._write_text(f"applications/{slug}/panel_review.md", scrutiny["markdown"])
 
         # 8. Generate DOCX using senior-pm-job-search Mode 2 naming convention:
         #    CV_<Company>_<Role>_<YYYY-MM-DD>.docx
@@ -1574,7 +1587,7 @@ Best regards,
             "docx_filename": docx_filename,
             "updated_at": datetime.now().isoformat(timespec="seconds"),
         }
-        write_text(f"applications/{slug}/meta.json", json.dumps(meta_payload, indent=2))
+        self._write_text(f"applications/{slug}/meta.json", json.dumps(meta_payload, indent=2))
 
         # 9c. Keep 10 most recent in active Tailored Packs & Kanban Tracker; archive older to applications_history/
         self.sync_and_archive_packs(limit=10)
@@ -2572,7 +2585,7 @@ Target total compensation equivalent to USD 100,000–200,000 globally (or compe
         today_str = datetime.now().strftime("%Y-%m-%d")
 
         # Profile skills already possessed (generous profile match per upskill Skill Rule 4)
-        profile_text = (read_text("profile/master_cv.md") + "\n" + (
+        profile_text = (self._read_text("profile/master_cv.md") + "\n" + (
             self.candidate_facts_path.read_text(encoding="utf-8") if self.candidate_facts_path.exists() else ""
         )).lower()
 
@@ -3074,7 +3087,7 @@ Target total compensation equivalent to USD 100,000–200,000 globally (or compe
             "Juspay", "Cashfree", "Pine Labs", "BillDesk", "PayU", "Paytm",
             "Revolut", "Klarna", "Monzo", "Plaid", "Marqeta", "Thunes", "dLocal", "Payoneer", "Flywire",
         ]
-        targets_txt = read_text("profile/targets.md")
+        targets_txt = self._read_text("profile/targets.md")
         if targets_txt:
             parsed = []
             for line in targets_txt.splitlines():

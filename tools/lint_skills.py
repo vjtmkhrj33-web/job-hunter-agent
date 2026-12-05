@@ -79,6 +79,8 @@ def check_command(path: Path) -> None:
 
 def check_settings() -> None:
     path = ROOT / ".claude" / "settings.json"
+    if not path.exists() and (ROOT / ".agents").exists():
+        return
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -98,15 +100,19 @@ def check_settings() -> None:
 def main() -> int:
     skills = sorted(ROOT.glob(".claude/skills/*/SKILL.md")) + sorted(ROOT.glob(".agents/skills/*/SKILL.md"))
     commands = sorted((ROOT / ".claude" / "commands").glob("*.md"))
+    workflows = sorted((ROOT / ".agents" / "workflows").glob("*.md"))
     if not skills:
         errors.append("no SKILL.md files found - glob roots are wrong or the tree moved")
-    if not commands:
-        errors.append("no command files found under .claude/commands/")
+    if not commands and not workflows:
+        errors.append("no command or workflow files found under .claude/commands/ or .agents/workflows/")
 
     for skill in skills:
         check_skill(skill)
     for command in commands:
         check_command(command)
+    for wf in workflows:
+        if not wf.read_text(encoding="utf-8").strip():
+            errors.append(f"{rel(wf)}: workflow file is empty")
     check_settings()
 
     if errors:
@@ -114,7 +120,7 @@ def main() -> int:
         for err in errors:
             print(f"  - {err}")
         return 1
-    print(f"lint_skills: OK ({len(skills)} skills, {len(commands)} commands, settings.json)")
+    print(f"lint_skills: OK ({len(skills)} skills, {len(commands)} commands, {len(workflows)} workflows)")
     return 0
 
 

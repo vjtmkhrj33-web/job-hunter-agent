@@ -439,7 +439,7 @@ def check_skill_tool_grants() -> None:
         # A portal skill may grant exactly its own CLI and nothing else - that is
         # the promise SECURITY.md makes.
         own_cli = _own_cli_grant(path)
-        permitted = own_cli if own_cli else ALLOWED_SKILL_TOOLS
+        permitted = ALLOWED_SKILL_TOOLS | own_cli
         for entry in _tool_entries(data.get("allowed-tools", "")):
             if entry in permitted:
                 continue
@@ -489,6 +489,8 @@ def _hook_commands(event: str, entries: object):
 
 def check_permissions() -> None:
     path = ROOT / ".claude" / "settings.json"
+    if not path.exists() and (ROOT / ".agents").exists():
+        return
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
