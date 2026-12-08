@@ -112,8 +112,29 @@ class TestJobAgentEngine(unittest.TestCase):
         app_dirs = [d for d in self.engine.applications_dir.iterdir() if d.is_dir()]
         self.assertEqual(len(app_dirs), 1)
         pack_dir = app_dirs[0]
-        for expected_file in ("fit.md", "resume.md", "cover_note.md", "panel_review.md", "pre_submit_check.md", "meta.json"):
+        for expected_file in (
+            "fit.md",
+            "resume.md",
+            "cover_note.md",
+            "panel_review.md",
+            "pre_submit_check.md",
+            "portal_descriptions.md",
+            "meta.json",
+        ):
             self.assertTrue((pack_dir / expected_file).exists(), f"Missing {expected_file} in tailored pack")
+
+        self.assertIn("portal_descriptions_md", res["files"])
+        resume_txt = (pack_dir / "resume.md").read_text(encoding="utf-8")
+        self.assertNotIn("*October 2021 – September 2026*", resume_txt)
+        self.assertNotIn("*January 2013 – September 2021*", resume_txt)
+        self.assertIn("*January 2025 – September 2026*", resume_txt)
+        self.assertNotIn("Languages:", resume_txt)
+        self.assertNotIn("AWARDS & LANGUAGES", resume_txt)
+
+        portal_txt = (pack_dir / "portal_descriptions.md").read_text(encoding="utf-8")
+        self.assertIn("VISA (Oct 2021 - Sep 2026)", portal_txt)
+        self.assertIn("COGNIZANT (Jan 2013 - Sep 2021", portal_txt)
+        self.assertIn("Top priority (direct JD matches)", portal_txt)
 
         qc = self.engine.run_pre_submit_quality_check(
             "TestPay",

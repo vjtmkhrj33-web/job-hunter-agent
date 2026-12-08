@@ -1376,7 +1376,38 @@ class JobAgentEngine:
             out_lines.append(line)
             i += 1
 
-        return "\n".join(out_lines)
+        # 5. Remove company-level total years lines (e.g. "*October 2021 – September 2026*" right under "### Visa ...")
+        #    since role-wise years are already listed under each role, and strip Languages section at the end.
+        cleaned_lines = []
+        idx = 0
+        while idx < len(out_lines):
+            cur = out_lines[idx]
+            # Strip company-level date range immediately following a company heading (not Career Break)
+            if cur.startswith("### ") and "career break" not in cur.lower():
+                cleaned_lines.append(cur)
+                if idx + 1 < len(out_lines) and re.fullmatch(r"\*[A-Za-z0-9 ,–-]+\*", out_lines[idx + 1].strip()):
+                    idx += 2
+                    continue
+                idx += 1
+                continue
+            # Rename "## AWARDS & LANGUAGES" -> "## AWARDS" and drop Languages bullet / standalone section
+            if re.fullmatch(r"##\s+AWARDS\s*&\s*LANGUAGES\s*", cur.strip(), re.I):
+                cleaned_lines.append("## AWARDS")
+                idx += 1
+                continue
+            if re.fullmatch(r"##\s+LANGUAGES\s*", cur.strip(), re.I):
+                # Skip standalone Languages section until next heading or EOF
+                idx += 1
+                while idx < len(out_lines) and not out_lines[idx].startswith("## "):
+                    idx += 1
+                continue
+            if re.match(r"^\s*-\s*\*\*Languages:\*\*", cur, re.I):
+                idx += 1
+                continue
+            cleaned_lines.append(cur)
+            idx += 1
+
+        return "\n".join(cleaned_lines)
 
     def tailor_application(self, company, role, jd_text, location="Bengaluru", job_url=""):
         cleaned_jd, guard_findings = posting_guard.guard(jd_text or "", "auto")
@@ -1546,6 +1577,10 @@ Best regards,
         scrutiny = self.run_agentic_jd_scrutiny(company, role, cleaned_jd, location, job_url=job_url)
         self._write_text(f"applications/{slug}/panel_review.md", scrutiny["markdown"])
 
+        # 7c. Portal Role Summary & Skills Pack (Workday / Greenhouse / Lever ready-to-paste)
+        portal_pack_md = self.generate_portal_descriptions_and_skills(company, role, cleaned_jd, fit_data=fit_data)
+        self._write_text(f"applications/{slug}/portal_descriptions.md", portal_pack_md)
+
         # 8. Generate DOCX using senior-pm-job-search Mode 2 naming convention:
         #    CV_<Company>_<Role>_<YYYY-MM-DD>.docx
         docx_clean_company = re.sub(r"[^a-zA-Z0-9]+", "_", company).strip("_")[:20] or "Company"
@@ -1606,11 +1641,197 @@ Best regards,
                 "outreach_md": f"/download/applications/{slug}/outreach.md",
                 "application_answers_md": f"/download/applications/{slug}/application_answers.md",
                 "pre_submit_check_md": f"/download/applications/{slug}/pre_submit_check.md",
+                "portal_descriptions_md": f"/download/applications/{slug}/portal_descriptions.md",
             },
             "fit_data": fit_data,
             "scrutiny": scrutiny,
             "quality_check": quality_check,
         }
+
+    def generate_portal_descriptions_and_skills(
+        self, company: str, role: str, jd_text: str, fit_data: dict | None = None
+    ) -> str:
+        """
+        Generates ready-to-paste job-portal Role Descriptions (plain text with simple hyphens,
+        no markdown bolding inside copyable blocks, exact CV figures) and grouped Skills tags
+        ordered by JD relevance for Workday / Greenhouse / Lever forms.
+        """
+        master_cv_text = self._read_text("profile/master_cv.md")
+        jd_lower = (jd_text or "").lower()
+        role_lower = (role or "").lower()
+        jd_tokens = set(re.findall(r"[a-z0-9]{3,}", f"{role_lower} {jd_lower}"))
+
+        def _plain_bullet(raw_bullet: str) -> str:
+            text = raw_bullet.lstrip("- ").strip()
+            text = re.sub(r"^\*\*[^*]+:\*\*\s*", "", text)
+            text = text.replace("**", "")
+            text = text.replace("—", "-").replace("–", "-")
+            return f"- {text}"
+
+        def _score_bullet(b: str) -> int:
+            b_tokens = set(re.findall(r"[a-z0-9]{3,}", b.lower()))
+            overlap = len(jd_tokens & b_tokens)
+            has_metric = 1 if re.search(r"(\$\d|\d+%|\d+K|\d+\+|FTE)", b) else 0
+            return overlap * 2 + has_metric
+
+        visa_bullets: list[str] = []
+        cog_bullets: list[str] = []
+        section = None
+        for line in master_cv_text.splitlines():
+            if line.startswith("### Visa"):
+                section = "visa"
+                continue
+            if line.startswith("### Cognizant"):
+                section = "cog"
+                continue
+            if line.startswith("## ") and section is not None:
+                section = None
+                continue
+            if line.startswith("- "):
+                if section == "visa":
+                    visa_bullets.append(_plain_bullet(line))
+                elif section == "cog":
+                    cog_bullets.append(_plain_bullet(line))
+
+        visa_bullets.sort(key=_score_bullet, reverse=True)
+        cog_bullets.sort(key=_score_bullet, reverse=True)
+
+        visa_top = visa_bullets[:8] if visa_bullets else [
+            "- Owned requirements, ISO field mapping, and cross-functional delivery for six domestic card schemes (MADA, RuPay, CUP, UAE Jaywan, PayPak, MyDebit), contributing to $30M in net revenue.",
+            "- Owned the roadmap across four Scrum teams (~24 engineers and testers), prioritised with RICE and signed off by VP.",
+            "- Owned the roadmap for a self-service settlement platform serving 400+ acquiring banks (batches up to 65K TPS in a 24-hour SLA).",
+            "- Led a 0-to-1 Claude-based transaction-validation system with human-in-the-loop review and shadow-mode evaluation, preventing $7.5M in high-risk exposure in one week.",
+        ]
+        cog_top = cog_bullets[:5] if cog_bullets else [
+            "- Led a 12-member team of product managers and analysts across Kolkata and Chennai; owned KPI/SLA tracking, release governance, executive stakeholder updates, and key client portfolios.",
+            "- Certified 100+ merchants and vendors across network tokenisation, P2PE, and EMV 3DS 2.x/SCA (BASE I/II over ISO 8583) with 100% compliance against 13 First Data specifications; protected ~$11M in merchant revenue.",
+            "- Built and launched eight automated validation bots (Automation Anywhere, Java, ASP.NET, SQL) checking authorisation, capture, and settlement payloads; cut certification cycles by 57% and replaced 300 analyst-hours/day with a 1-hour run.",
+        ]
+
+        visa_drop_hint = visa_top[-1][2:90].rstrip(".") + "..." if visa_top else "the lowest-priority bullet"
+        cog_drop_hint = cog_top[-1][2:90].rstrip(".") + "..." if cog_top else "the lowest-priority bullet"
+
+        skill_groups = [
+            ("Top priority (direct JD matches)", []),
+            ("Technical and platform", [
+                "REST APIs", "Microservices", "Kafka", "EMV", "EMV 3DS",
+                "Network Tokenization", "PCI-DSS", "ISO 20022", "Payment Gateways",
+                "Chargebacks and Disputes", "FX and Multicurrency",
+            ]),
+            ("Product practice", [
+                "RICE Prioritization", "Agile", "Scrum", "Release Governance",
+                "Go-to-Market", "Competitive Analysis", "OKRs",
+                "Certified Scrum Product Owner (CSPO)",
+            ]),
+            ("AI", [
+                "Generative AI", "Agentic AI Workflows", "Prompt Engineering",
+                "Claude and Claude Code", "LLM Evaluation and Guardrails",
+                "RAG", "Human-in-the-Loop",
+            ]),
+            ("Other cards-domain skills from your CV", [
+                "Commercial and Corporate Cards", "Purchase Cards",
+                "Prepaid and Fleet Cards", "Regulatory Compliance",
+                "Fraud and Risk Controls",
+            ]),
+        ]
+
+        core_priority_pool = [
+            "Product Management",
+            "Product Roadmap",
+            "Card Products (Debit and Credit)",
+            "Authorization, Clearing and Settlement",
+            "ISO 8583",
+            "Card Network Rules",
+            "Domestic Card Schemes",
+            "Scheme Certification",
+            "Payment Processing",
+            "Merchant Acquiring",
+            "Backlog Grooming",
+            "User Stories and Acceptance Criteria",
+            "Requirements Definition",
+            "Stakeholder Management",
+            "Cross-Functional Leadership",
+        ]
+
+        matched_top: list[str] = []
+        seen_tags: set[str] = set()
+        for tag in core_priority_pool:
+            tag_tokens = set(re.findall(r"[a-z0-9]{3,}", tag.lower()))
+            if tag_tokens & jd_tokens:
+                matched_top.append(tag)
+                seen_tags.add(tag)
+
+        for _, tags in skill_groups[1:]:
+            for tag in list(tags):
+                tag_tokens = set(re.findall(r"[a-z0-9]{3,}", tag.lower()))
+                if tag_tokens & jd_tokens and tag not in seen_tags:
+                    matched_top.append(tag)
+                    seen_tags.add(tag)
+
+        for tag in core_priority_pool:
+            if tag not in seen_tags:
+                matched_top.append(tag)
+                seen_tags.add(tag)
+
+        skill_groups[0] = ("Top priority (direct JD matches)", matched_top[:15])
+
+        for idx_g in range(1, len(skill_groups)):
+            label, tags = skill_groups[idx_g]
+            deduped = [t for t in tags if t not in set(skill_groups[0][1])]
+            skill_groups[idx_g] = (label, deduped)
+
+        ai_jd_note = " (JD mentions AI / automation)" if any(
+            k in jd_lower or k in role_lower for k in ("ai", "llm", "agent", "ml", "genai", "automation")
+        ) else ""
+
+        skills_sections = []
+        for label, tags in skill_groups:
+            if not tags:
+                continue
+            heading = f"{label}{ai_jd_note}" if label == "AI" else label
+            skills_sections.append(f"### {heading}\n" + "\n".join(tags))
+
+        return f"""# Portal Role Summary & Skills: {company} - {role}
+
+Ready-to-paste plain-text **Role Descriptions** (for Workday / Greenhouse / Lever experience boxes) and **Skills** tags ordered by relevance to this {company} ({role}) JD.
+
+---
+
+## 1. Role Descriptions (Plain Text, Simple Hyphens)
+
+### VISA (Oct 2021 - Sep 2026)
+**Use title:** `Senior Product Manager / Product Owner, CyberSource & Visa Platform Connect`
+*(Progression: Technical Product Analyst -> Technical Product Manager -> Senior PM)*
+
+```text
+Product owner for card acquiring, clearing and settlement platforms across APAC, CEMEA, Europe and the Americas, working with Engineering, Architecture, Commercial and Operations teams.
+
+{chr(10).join(visa_top)}
+```
+
+### COGNIZANT (Jan 2013 - Sep 2021, client account First Data / Fiserv)
+**Use title:** `Team Lead - Product Manager`
+*(Progression: Process Executive, Project Lead, Product Manager (Automation), Product Manager (EMV Certification), Team Lead)*
+
+```text
+Product management and certification leadership on the First Data (later Fiserv) merchant acquiring account, covering credit, debit, prepaid, fleet, EBT and corporate/purchase cards.
+
+{chr(10).join(cog_top)}
+```
+
+### Portal Application Notes
+- **Check character limits:** If a Workday/portal box cuts you off, drop the lowest-ranked Visa bullet first (`{visa_drop_hint}`) and/or the lowest-ranked Cognizant bullet (`{cog_drop_hint}`).
+- **Match CV verbatim:** Titles, dates, and metrics match `resume.md` / `.docx` for background verification.
+- **Split Visa entries if needed:** If the portal form prefers separate entries per role, split Visa into its three titles (`Senior Product Manager / Product Owner`, `Technical Product Manager`, `Technical Product Analyst`) with their respective dates.
+
+---
+
+## 2. Skills to Add (Ordered by JD Match)
+
+Add the **Top priority** group first if the portal caps the number of skill tags.
+
+{chr(10).join(skills_sections)}
+"""
 
     def generate_application_answers(self, company, role, jd_text):
         return f"""# Application Form Answers: {company} – {role}

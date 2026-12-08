@@ -515,6 +515,7 @@ class JobAgentHTTPHandler(SimpleHTTPRequestHandler):
                         "has_answers": "application_answers.md" in files,
                         "has_quality_check": "pre_submit_check.md" in files,
                         "has_panel_review": "panel_review.md" in files,
+                        "has_portal_descriptions": "portal_descriptions.md" in files,
                     })
         return apps
 

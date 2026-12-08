@@ -1719,6 +1719,7 @@
             <button onclick="previewAppFile('${esc(a.slug)}', 'outreach.md')" class="text-left bg-slate-50 hover:bg-blue-50 border border-slate-200 p-2 rounded text-slate-700 font-medium">🤝 Outreach &amp; Links</button>
             <button onclick="previewAppFile('${esc(a.slug)}', 'application_answers.md')" class="text-left bg-slate-50 hover:bg-blue-50 border border-slate-200 p-2 rounded text-slate-700 font-medium">📝 10 STAR Answers</button>
             <button onclick="previewAppFile('${esc(a.slug)}', 'pre_submit_check.md')" class="text-left bg-slate-50 hover:bg-blue-50 border border-slate-200 p-2 rounded text-slate-700 font-medium">🛡️ Pre-Submit Check</button>
+            ${a.has_portal_descriptions ? `<button onclick="previewAppFile('${esc(a.slug)}', 'portal_descriptions.md')" class="col-span-2 text-left bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 p-2 rounded text-emerald-900 font-semibold">🏷️ Portal Role Summary &amp; Skills (Workday Ready)</button>` : ''}
           </div>
           <div class="pt-2 flex items-center justify-between border-t border-slate-100 text-xs">
             ${a.docx ? `<a href="/download/applications/${esc(a.slug)}/${esc(a.docx)}" class="bg-blue-600 hover:bg-blue-500 text-white font-semibold px-3 py-1.5 rounded-lg shadow-sm">📥 ${esc(a.docx)}</a>` : '<span class="text-slate-400">No DOCX</span>'}

@@ -39,10 +39,12 @@ class TestServerAPIAndUI(unittest.TestCase):
         server.engine = cls.orig_engine
         cls._tmp.cleanup()
 
+    _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
     def _get(self, path: str):
         url = f"http://127.0.0.1:{self.port}{path}"
         req = urllib.request.Request(url, method="GET")
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with self._opener.open(req, timeout=10) as resp:
             return resp.status, resp.headers.get("Content-Type", ""), resp.read()
 
     def _post(self, path: str, payload: dict):
@@ -54,7 +56,7 @@ class TestServerAPIAndUI(unittest.TestCase):
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with self._opener.open(req, timeout=15) as resp:
             return resp.status, json.loads(resp.read().decode("utf-8"))
 
     def test_get_ui_root(self):
